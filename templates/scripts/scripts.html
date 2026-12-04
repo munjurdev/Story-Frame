@@ -1,0 +1,42 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  {% if selected_project %}
+    <div class="grid grid-2">
+      <section class="card">
+        <div class="card-heading"><h2>{{ kind|title }} script</h2><span class="pill {% if script.approved %}good{% else %}warn{% endif %}">{% if script.approved %}Approved{% else %}Draft{% endif %}</span></div>
+        <p class="hint">Imported original text is retained when you save edits. Maximum {{ max_script_characters }} characters.</p>
+        <form method="post">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="save_script">
+          <label>Narration script<textarea name="script_text" maxlength="{{ max_script_characters }}" style="min-height:360px">{{ script.edited_text|default:"" }}</textarea></label>
+          <div class="form-actions"><button type="submit">Save draft</button></div>
+        </form>
+        <div class="grid grid-2" style="margin-top:14px">
+          <div class="media-card"><div class="metric">{{ validation.word_count }}</div><div class="metric-label">Words</div></div>
+          <div class="media-card"><div class="metric">{{ validation.estimated_seconds }}s</div><div class="metric-label">Estimated voice length</div></div>
+        </div>
+        {% for error in validation.errors %}<p class="bad-text">{{ error }}</p>{% endfor %}
+        {% for warning in validation.warnings %}<p class="hint">{{ warning }}</p>{% endfor %}
+        {% if script %}
+          <form method="post" style="margin-top:14px">
+            {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+            <input type="hidden" name="action" value="approve_script">
+            <button {% if not validation.valid %}disabled{% endif %}>Approve script</button>
+          </form>
+          <details style="margin-top:14px"><summary>View imported original</summary><pre>{{ script.original_text }}</pre></details>
+        {% endif %}
+      </section>
+      <section class="card">
+        <h2>Import a UTF-8 text file</h2>
+        <p class="hint">Import saves a draft. Replacing the original is optional and explicit.</p>
+        <form method="post" enctype="multipart/form-data">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="import_script">
+          <label>TXT file<input type="file" name="script_file" accept=".txt,text/plain" required></label>
+          <label class="check"><input type="checkbox" name="replace_original">Replace the preserved imported original with this file.</label>
+          <div class="form-actions"><button type="submit">Import script</button></div>
+        </form>
+      </section>
+    </div>
+  {% else %}<div class="empty">Create a project before managing scripts.</div>{% endif %}
+{% endblock %}

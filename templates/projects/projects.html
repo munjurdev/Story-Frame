@@ -1,0 +1,80 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  <div class="grid grid-2">
+    <section class="card">
+      <div class="card-heading"><h2>Create a project</h2><span class="pill">5 fields</span></div>
+      <p class="hint">Fill this in once. The studio writes the narration, chooses the visuals, builds the scenes, and renders the film. You do not need the script, voice, media or render steps.</p>
+      <form method="post">
+        {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+        <input type="hidden" name="action" value="create_project">
+        <div class="field-grid">
+          <label>Project title<input name="title" required maxlength="200" placeholder="The Vanishing Village"></label>
+          <label>Category<select name="category">{% for category in project_categories %}<option>{{ category }}</option>{% endfor %}</select></label>
+          <label class="wide">Topic or subject<textarea name="topic" required maxlength="2000" placeholder="A village disappears overnight; a journalist investigates."></textarea></label>
+          <label>Format
+            <select name="kind">
+              <option value="long">Long (~3 min)</option>
+              <option value="short">Short (~1 min)</option>
+            </select>
+          </label>
+          <label>Voice model
+            <select name="voice">
+              <option value="">Choose a voice automatically</option>
+              {% for model in voice_models %}<option value="{{ model.name }}">{{ model.name }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>Format resolution
+            <select name="resolution">
+              <option value="1080p">1080p</option>
+              <option value="720p">720p (faster)</option>
+            </select>
+          </label>
+          <label>Quality preset
+            <select name="preset">
+              <option value="High Quality">High Quality</option>
+              <option value="Balanced">Balanced</option>
+              <option value="Fast">Fast</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-actions">
+          <button type="submit" name="auto_build" value="on">Create and build film</button>
+          <button type="submit">Create empty project</button>
+        </div>
+      </form>
+      <p class="hint" style="margin-top:12px">The first button only creates the empty project; you then build the script and scenes by hand. The first film build downloads nothing: illustrations are generated locally, narration uses Piper, video uses FFmpeg. The build has its own time limit and writes a full log to logs/auto-build.log.</p>
+    </section>
+    <section class="card">
+      <div class="card-heading"><h2>Your projects</h2><span class="pill">{{ projects|length }} total</span></div>
+      <p class="hint">Deleting a project removes its database record only. Project files stay on disk.</p>
+      {% for item in projects %}
+        <details>
+          <summary>{{ item.title }} <span class="pill">{{ item.status }}</span></summary>
+          <p class="hint">{{ item.category }} · {{ item.topic }}</p>
+          <div class="form-actions">
+            <form method="post">{% csrf_token %}{% include "workspace/partials/selection_fields.html" %}<input type="hidden" name="action" value="duplicate_project"><input type="hidden" name="target_project_id" value="{{ item.id }}"><button class="button-quiet button-small">Duplicate</button></form>
+          </div>
+          <form method="post" class="stack" style="margin-top:12px">
+            {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+            <input type="hidden" name="action" value="update_project"><input type="hidden" name="target_project_id" value="{{ item.id }}">
+            <div class="field-grid">
+              <label>Title<input name="title" value="{{ item.title }}" required></label>
+              <label>Category<select name="category">{% for category in project_categories %}<option {% if item.category == category %}selected{% endif %}>{{ category }}</option>{% endfor %}</select></label>
+              <label>Status<select name="status">{% for status in project_statuses %}<option {% if item.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></label>
+              <label>Topic<input name="topic" value="{{ item.topic }}" required></label>
+            </div>
+            <button class="button-quiet">Save changes</button>
+          </form>
+          <form method="post" style="margin-top:12px">
+            {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+            <input type="hidden" name="action" value="delete_project"><input type="hidden" name="target_project_id" value="{{ item.id }}">
+            <label class="check"><input type="checkbox" name="confirmed">I understand only the project record will be deleted.</label>
+            <button class="button-danger button-small">Delete project record</button>
+          </form>
+        </details>
+      {% empty %}
+        <div class="empty">Create a project to begin your first story.</div>
+      {% endfor %}
+    </section>
+  </div>
+{% endblock %}

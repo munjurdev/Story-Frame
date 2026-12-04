@@ -1,0 +1,82 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10151b">
+  <title>{{ page_title }} · StoryFrame Studio</title>
+  <link rel="stylesheet" href="{% static 'workspace/studio.css' %}">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="{% url 'dashboard' %}">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span><strong>StoryFrame</strong><small>STUDIO</small></span>
+      </a>
+      <nav class="navigation" aria-label="Main navigation">
+        {% for section in nav_sections %}
+          <div class="nav-section">
+            <span class="nav-section-label">{{ section.title }}</span>
+            {% for nav_link in section.links %}
+              <a class="nav-link {% if page == nav_link.page %}active{% endif %}" href="{{ nav_link.url }}" {% if page == nav_link.page %}aria-current="page"{% endif %}>
+                <span class="nav-indicator" aria-hidden="true"></span>{{ nav_link.title }}
+              </a>
+            {% endfor %}
+          </div>
+        {% endfor %}
+      </nav>
+      <div class="sidebar-foot">
+        <span class="status-dot"></span>
+        <span><strong>Local workspace</strong><small>Your files stay on this device</small></span>
+      </div>
+    </aside>
+    <main class="main-area">
+      <header class="topbar">
+        <div class="page-heading">
+          <div class="eyebrow">STORYFRAME STUDIO <span class="eyebrow-divider">/</span> {{ page_title }}</div>
+          <h1>{{ page_title }}</h1>
+          {% if selected_project %}
+            <p class="page-subtitle">{{ selected_project.title }} <span>·</span> {{ kind|title }} edition</p>
+          {% else %}
+            <p class="page-subtitle">A focused space for your next story.</p>
+          {% endif %}
+        </div>
+        <div class="project-context">
+          <span class="context-label">WORKING CONTEXT</span>
+          <form class="context-picker" method="get" action="{{ page_url }}">
+          <label>Project
+            <select name="project_id" onchange="this.form.submit()">
+              {% for project in projects %}
+                <option value="{{ project.id }}" {% if selected_project.id == project.id %}selected{% endif %}>{{ project.title }}</option>
+              {% empty %}
+                <option value="">No projects</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Format
+            <select name="kind" onchange="this.form.submit()">
+              <option value="long" {% if kind == "long" %}selected{% endif %}>Long-form</option>
+              <option value="short" {% if kind == "short" %}selected{% endif %}>Short</option>
+            </select>
+          </label>
+          <button class="button button-quiet" type="submit">Open</button>
+          </form>
+        </div>
+      </header>
+      <section class="page-content">
+        {% if messages %}
+          <div class="message-stack">
+            {% for message in messages %}
+              <div class="alert {{ message.tags }}">{{ message }}</div>
+            {% endfor %}
+          </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </section>
+      <footer class="footer">StoryFrame Studio <span>·</span> Local development interface</footer>
+    </main>
+  </div>
+</body>
+</html>

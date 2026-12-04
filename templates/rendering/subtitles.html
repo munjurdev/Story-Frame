@@ -1,0 +1,31 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  {% if selected_project %}
+    <div class="grid grid-2">
+      <section class="card">
+        <h2>Subtitle sidecar</h2>
+        <p class="hint">Subtitles are not burned into the video by default. Rendering still creates a separate SRT file.</p>
+        <form method="post" class="stack">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="save_subtitles">
+          <label>SubRip subtitle text<textarea name="edited_srt" style="min-height:360px">{{ subtitle_settings.edited_srt|default:generated_srt }}</textarea></label>
+          <div class="field-grid">
+            <label>Font<select name="font_name">{% for font in fonts %}<option {% if subtitle_settings.font_name == font %}selected{% endif %}>{{ font }}</option>{% endfor %}</select></label>
+            <label>Font size<input type="number" name="font_size" min="16" max="64" value="{{ subtitle_settings.font_size|default:'24' }}"></label>
+            <label>Color<select name="font_color">{% for color in colors %}<option {% if subtitle_settings.font_color == color %}selected{% endif %}>{{ color }}</option>{% endfor %}</select></label>
+            <label>Position<select name="position">{% for position in positions %}<option {% if subtitle_settings.position == position %}selected{% endif %}>{{ position }}</option>{% endfor %}</select></label>
+          </div>
+          <label class="check"><input type="checkbox" name="background_enabled" {% if subtitle_settings.background_enabled %}checked{% endif %}>Use a subtitle background</label>
+          <button>Save subtitle settings</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Download SRT</h2>
+        <p class="hint">This SRT is generated from scene timing. Subtitle styling is only used when you explicitly choose to burn subtitles during rendering.</p>
+        {% if scenes %}<a class="button" href="{% url 'download-subtitles' project_id=project_id kind=kind %}">Download {{ kind }} subtitles</a>
+        {% else %}<div class="empty">Create scenes before exporting subtitles.</div>{% endif %}
+        <div class="section-title"><h3>Preview</h3><pre>{{ subtitle_settings.edited_srt|default:generated_srt }}</pre></div>
+      </section>
+    </div>
+  {% else %}<div class="empty">Create a project before editing subtitles.</div>{% endif %}
+{% endblock %}

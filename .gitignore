@@ -1,0 +1,16 @@
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+*.log
+*.db
+*.sqlite3
+projects/*
+!projects/.gitkeep
+assets/imported/*
+!assets/imported/.gitkeep
+models/piper/*
+!models/piper/.gitkeep
+backups/*
+!backups/.gitkeep

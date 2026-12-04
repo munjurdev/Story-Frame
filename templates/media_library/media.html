@@ -1,0 +1,110 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  <div class="warning-box">Free-to-access media is not automatically copyright-free. Verify source, license, attribution, commercial-use, and modification permissions. Do not import copyrighted YouTube downloads.</div>
+  <div class="grid grid-2" style="margin-top:16px">
+    <section class="card">
+      <h2>Import local media</h2>
+      <p class="hint">Images, videos, and audio · maximum 200 MB per web upload.</p>
+      <form method="post" enctype="multipart/form-data" class="stack">
+        {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+        <input type="hidden" name="action" value="import_media">
+        <label>Media file<input type="file" name="media_file" accept="image/*,video/*,audio/*" required></label>
+        <div class="field-grid">
+          <label>License category<select name="license_category">{% for category in license_categories %}<option>{{ category }}</option>{% endfor %}</select></label>
+          <label>Source / provider<input name="source_provider" value="User supplied"></label>
+          <label>Original source URL<input name="source_url" type="url"></label>
+          <label>Creator name<input name="creator_name"></label>
+          <label>License name<input name="license_name"></label>
+          <label>License evidence URL<input name="license_url" type="url"></label>
+          <label class="wide">Restrictions / notes<textarea name="restrictions"></textarea></label>
+        </div>
+        <label class="check"><input type="checkbox" name="attribution_required">Attribution is required</label>
+        <label class="check"><input type="checkbox" name="commercial_use_allowed">Documented license permits commercial use</label>
+        <label class="check"><input type="checkbox" name="modification_allowed">Documented license permits modifications</label>
+        <button>Import and record</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Optional Pexels search</h2>
+      {% if not pexels_enabled %}
+        <p class="hint">Disabled by default. To enable, set <code>ENABLE_PEXELS_INTEGRATION=true</code> in <code>.env</code>.</p>
+      {% elif not pexels_key_configured %}
+        <p class="hint">Pexels is enabled but needs your own <code>PEXELS_API_KEY</code> in <code>.env</code>.</p>
+      {% else %}
+        <form method="post" class="field-grid">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="search_pexels">
+          <label class="wide">Search videos<input name="query" maxlength="200" required></label>
+          <label>Results<select name="per_page">{% for value in "123456789" %}<option value="{{ forloop.counter }}">{{ forloop.counter }}</option>{% endfor %}</select></label>
+          <div class="form-actions"><button>Search Pexels</button></div>
+        </form>
+        {% for video in pexels_results %}
+          <div class="media-card" style="margin-top:12px">
+            {% if video.image %}<img class="thumb-preview" src="{{ video.image }}" alt="Pexels preview">{% endif %}
+            <p>Video {{ video.id }} · {{ video.user.name }}</p>
+            <form method="post">
+              {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+              <input type="hidden" name="action" value="download_pexels"><input type="hidden" name="video_id" value="{{ video.id }}">
+              <button class="button-quiet">Download to selected project</button>
+            </form>
+          </div>
+        {% endfor %}
+      {% endif %}
+    </section>
+  </div>
+  <section class="card section-title">
+    <div class="card-heading"><div><h2>Media library</h2><p class="hint">Review license records or assign an asset to the selected project.</p></div><span class="pill">{{ assets|length }} assets</span></div>
+    {% for asset in assets %}
+      <details>
+        <summary>{{ asset.file_name }} · {{ asset.asset_type }} · {{ asset.license_category }} · {% if asset.reviewed %}Reviewed{% else %}Needs review{% endif %}</summary>
+        <div class="grid grid-2" style="margin-top:12px">
+          <div>
+            {% if asset.asset_type == "image" %}<img class="preview" src="{% url 'asset-preview' asset_id=asset.id %}" alt="{{ asset.file_name }}">
+            {% elif asset.asset_type == "video" %}<video class="preview" controls preload="metadata" src="{% url 'asset-preview' asset_id=asset.id %}"></video>
+            {% endif %}
+            <form method="post" style="margin-top:10px">
+              {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+              <input type="hidden" name="action" value="assign_asset"><input type="hidden" name="asset_id" value="{{ asset.id }}">
+              <button class="button-quiet button-small">Assign to selected project</button>
+            </form>
+            <form method="post" style="margin-top:10px">
+              {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+              <input type="hidden" name="action" value="delete_asset"><input type="hidden" name="asset_id" value="{{ asset.id }}">
+              <label class="check"><input type="checkbox" name="confirmed">Confirm permanent deletion if unused.</label>
+              <button class="button-danger button-small">Delete unused asset</button>
+            </form>
+          </div>
+          <form method="post" class="stack">
+            {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+            <input type="hidden" name="action" value="review_license"><input type="hidden" name="asset_id" value="{{ asset.id }}">
+            <div class="field-grid">
+              <label>License category<select name="license_category">{% for category in license_categories %}<option {% if asset.license_category == category %}selected{% endif %}>{{ category }}</option>{% endfor %}</select></label>
+              <label>Source / provider<input name="source_provider" value="{{ asset.source_provider }}"></label>
+              <label>Source URL<input name="source_url" value="{{ asset.source_url }}"></label>
+              <label>Creator<input name="creator_name" value="{{ asset.creator_name }}"></label>
+              <label>License name<input name="license_name" value="{{ asset.license_name }}"></label>
+              <label>License URL<input name="license_url" value="{{ asset.license_url }}"></label>
+              <label class="wide">Restrictions<textarea name="restrictions">{{ asset.restrictions }}</textarea></label>
+              <label class="wide">Review notes<textarea name="review_notes">{{ asset.review_notes }}</textarea></label>
+            </div>
+            <label class="check"><input type="checkbox" name="attribution_required" {% if asset.attribution_required %}checked{% endif %}>Attribution required</label>
+            <label class="check"><input type="checkbox" name="commercial_use_allowed" {% if asset.commercial_use_allowed %}checked{% endif %}>Commercial use permitted</label>
+            <label class="check"><input type="checkbox" name="modification_allowed" {% if asset.modification_allowed %}checked{% endif %}>Modifications permitted</label>
+            <label class="check"><input type="checkbox" name="reviewed" {% if asset.reviewed %}checked{% endif %}>I reviewed the source and license conditions</label>
+            <button class="button-quiet">Save review</button>
+          </form>
+        </div>
+      </details>
+    {% empty %}<div class="empty">Import original or licensed media to begin.</div>{% endfor %}
+  </section>
+  {% if asset_report %}
+    <section class="card section-title">
+      <div class="card-heading"><div><h2>Selected project license report</h2><p class="hint">{{ selected_project.title }}</p></div><span class="pill {% if asset_report.approved_render_allowed %}good{% else %}warn{% endif %}">{% if asset_report.approved_render_allowed %}Clear for render{% else %}Review required{% endif %}</span></div>
+      {% for asset_id, reasons in asset_report.blocked_reasons.items %}<p class="bad-text">{{ asset_id|slice:":8" }}: {% for reason in reasons %}{{ reason }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% empty %}<p class="success-text">No assigned assets are currently blocked.</p>{% endfor %}
+      <div class="form-actions">
+        <a class="button button-quiet" href="{% url 'download-manifest' project_id=project_id format='json' %}">Export JSON manifest</a>
+        <a class="button button-quiet" href="{% url 'download-manifest' project_id=project_id format='csv' %}">Export CSV manifest</a>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

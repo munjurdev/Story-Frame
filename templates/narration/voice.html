@@ -1,0 +1,43 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  {% if selected_project %}
+    <div class="grid grid-2">
+      <section class="card">
+        <h2>Local Piper voice</h2>
+        <p class="hint">Narration runs locally. A model file and its matching JSON config must be under <code>models\piper\</code>.</p>
+        {% if voice_models %}
+          <form method="post">
+            {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+            <input type="hidden" name="action" value="save_voice_settings">
+            <label>Installed voice model<select name="model_path">{% for model in voice_models %}<option value="{{ model.path }}" {% if voice_settings.model_path == model.path %}selected{% endif %}>{{ model.name }}</option>{% endfor %}</select></label>
+            <label>Speech speed (0.5–2.0)<input type="number" name="length_scale" min="0.5" max="2" step="0.05" value="{{ voice_settings.length_scale|default:'1.0' }}"></label>
+            <label>Speaker ID<input type="number" name="speaker_id" min="0" value="{{ voice_settings.speaker_id|default:'0' }}"></label>
+            <div class="form-actions"><button>Save voice settings</button></div>
+          </form>
+        {% else %}
+          <div class="warning-box">No local Piper voice model was found.</div>
+          <p>Place an <code>.onnx</code> model and matching <code>.onnx.json</code> in:</p>
+          <code>{{ models_dir|default:"models\\piper" }}</code>
+          <p class="hint">Models are never downloaded automatically. Review each model's license before commercial use.</p>
+        {% endif %}
+      </section>
+      <section class="card">
+        <h2>Generate narration</h2>
+        <p class="hint">Approve the selected script and save voice settings first. Existing audio is never replaced without an explicit confirmation.</p>
+        <form method="post">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="generate_narration">
+          {% if narration_exists %}
+            <label class="check"><input type="checkbox" name="confirm_replace">I confirm regeneration will replace the existing narration WAV.</label>
+          {% endif %}
+          <button {% if not voice_models %}disabled{% endif %}>{% if narration_exists %}Generate / replace narration{% else %}Generate narration{% endif %}</button>
+        </form>
+        {% if narration_exists %}
+          <div class="section-title"><h3>Current narration</h3></div>
+          <audio controls preload="metadata" style="width:100%"><source src="{{ narration_url }}" type="audio/wav"></audio>
+          <p class="hint">Scene durations can be synchronized to this WAV in Scene Editor.</p>
+        {% endif %}
+      </section>
+    </div>
+  {% else %}<div class="empty">Create a project before configuring narration.</div>{% endif %}
+{% endblock %}

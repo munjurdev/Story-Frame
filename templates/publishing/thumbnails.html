@@ -1,0 +1,27 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  {% if selected_project %}
+    <div class="grid grid-2">
+      <section class="card">
+        <h2>Generate a cinematic thumbnail</h2>
+        <p class="hint">Generated at 1280×720. Use only a reviewed image with documented commercial and modification permissions, or choose the abstract background.</p>
+        <form method="post" class="stack">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="generate_thumbnail">
+          <label>Thumbnail title<input name="title" maxlength="100" required value="{% if metadata %}{{ metadata.video_title }}{% else %}{{ selected_project.title }}{% endif %}"></label>
+          <label>Background image<select name="background_asset_id"><option value="">Abstract dark background</option>{% for asset in image_assets %}<option value="{{ asset.id }}">{{ asset.file_name }} · {{ asset.license_category }}</option>{% endfor %}</select></label>
+          <button>Generate thumbnail</button>
+        </form>
+        <p class="hint" style="margin-top:12px">Background selection may be rejected unless license review is complete and permissions are suitable.</p>
+      </section>
+      <section class="card"><h2>Project thumbnails</h2>
+        {% for thumbnail in thumbnails %}
+          <div class="media-card" style="margin-bottom:12px">
+            <img class="preview" src="{% url 'thumbnail-preview' project_id=project_id filename=thumbnail.name %}" alt="{{ thumbnail.name }}">
+            <p class="hint">{{ thumbnail.name }}</p>
+          </div>
+        {% empty %}<div class="empty">No thumbnails generated yet.</div>{% endfor %}
+      </section>
+    </div>
+  {% else %}<div class="empty">Create a project before generating thumbnails.</div>{% endif %}
+{% endblock %}

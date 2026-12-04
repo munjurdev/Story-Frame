@@ -1,0 +1,85 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  {% if selected_project %}
+    <div class="grid grid-2">
+      <section class="card">
+        <h2>Scene timeline</h2>
+        {% if voice_seconds %}
+          <p>Generated voice <strong>{{ voice_seconds|floatformat:1 }}s</strong> · Scenes <strong>{{ scene_seconds|floatformat:1 }}s</strong></p>
+          {% if timing_difference > 0.05 %}
+            <div class="warning-box">Timeline differs by {{ timing_difference|floatformat:1 }}s. Sync will distribute the WAV duration across scenes by narration text length.</div>
+            <form method="post" style="margin-top:12px">{% csrf_token %}{% include "workspace/partials/selection_fields.html" %}<input type="hidden" name="action" value="sync_scenes"><button class="button-quiet">Sync scene timing to voice</button></form>
+          {% else %}<p class="success-text">Scene timing matches the narration.</p>{% endif %}
+        {% else %}<p class="hint">Generate narration first to create scenes with voice-matched timing.</p>{% endif %}
+        <div class="section-title"><h3>Build from approved script</h3></div>
+        <form method="post">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="build_scenes">
+          {% if scenes %}<label class="check"><input type="checkbox" name="replace_existing">I understand this replaces the current scenes and media assignments.</label>{% endif %}
+          <button>Build scenes from script</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Add a scene manually</h2>
+        <form method="post" class="stack">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="create_scene">
+          <label>Narration<textarea name="narration_text" required></textarea></label>
+          <label>Duration (seconds)<input name="duration_seconds" type="number" min="0.1" max="3600" step="0.1" value="5"></label>
+          <button class="button-quiet">Add scene</button>
+        </form>
+      </section>
+    </div>
+    <div class="section-title split"><div><h2>Scene review</h2><p class="hint">Assign a visual to each scene for cinematic rendering. Prompts are copyable; images are not generated automatically.</p></div><span class="pill">{{ scenes|length }} scenes · {{ aspect_ratio }}</span></div>
+    {% for scene in scenes %}
+      <section class="card scene-card" style="margin-bottom:13px">
+        <div class="card-heading">
+          <div><h3>Scene {{ scene.scene_number }}</h3><span class="pill {% if scene.reviewed %}good{% else %}warn{% endif %}">{% if scene.reviewed %}Reviewed{% else %}Needs review{% endif %}</span></div>
+          {% if scene.media_asset_id %}<span class="pill">Visual assigned</span>{% else %}<span class="pill warn">Visual missing</span>{% endif %}
+        </div>
+        {% if scene.media_file_path %}
+          {% if scene.media_asset_type == "image" %}<img class="preview" style="max-height:270px;margin:12px 0" src="{% url 'asset-preview' asset_id=scene.media_asset_id %}" alt="Scene {{ scene.scene_number }}">
+          {% elif scene.media_asset_type == "video" %}<video class="preview" style="max-height:270px;margin:12px 0" controls src="{% url 'asset-preview' asset_id=scene.media_asset_id %}"></video>{% endif %}
+        {% endif %}
+        <details style="margin:12px 0">
+          <summary>Visual prompt for {{ aspect_ratio }}</summary>
+          <pre>Create one original cinematic story frame for this narration:
+{{ scene.narration_text }}
+Composition: {{ aspect_ratio }}, detailed environment, photorealistic textures, dramatic natural lighting, atmospheric depth, coherent visual storytelling. Keep recurring characters visually consistent. No text, subtitles, captions, logos, watermarks, or copied characters.</pre>
+        </details>
+        {% if scene.suggestions %}
+          <p class="hint">Filename matches to inspect: {% for item in scene.suggestions %}{{ item.file_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+        {% endif %}
+        <div class="grid grid-2">
+          <form method="post" class="stack">
+            {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+            <input type="hidden" name="action" value="update_scene"><input type="hidden" name="scene_id" value="{{ scene.id }}">
+            <label>Narration<textarea name="narration_text" required>{{ scene.narration_text }}</textarea></label>
+            <label>Subtitle text (sidecar SRT only by default)<textarea name="subtitle_text">{{ scene.subtitle_text }}</textarea></label>
+            <div class="field-grid">
+              <label>Duration (seconds)<input name="duration_seconds" type="number" min="0.1" max="3600" step="0.1" value="{{ scene.duration_seconds }}"></label>
+              <label>Transition into this scene
+                <select name="transition">{% for transition in transitions %}<option {% if scene.transition == transition %}selected{% endif %}>{{ transition }}</option>{% endfor %}</select>
+                <small class="field-help">Fade and dissolve blend this scene with the previous frame.</small>
+              </label>
+              <label class="wide">Assigned image / video<select name="asset_id"><option value="">No asset</option>{% for asset in scene_assets %}<option value="{{ asset.id }}" {% if scene.media_asset_id == asset.id %}selected{% endif %}>{{ asset.file_name }}</option>{% endfor %}</select></label>
+            </div>
+            <label class="check"><input type="checkbox" name="reviewed" {% if scene.reviewed %}checked{% endif %}>I reviewed this scene and its assigned visual</label>
+            <button>Save scene</button>
+          </form>
+          <div>
+            <form method="post" style="margin-bottom:10px">
+              {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+              <input type="hidden" name="action" value="suggest_assets"><input type="hidden" name="scene_id" value="{{ scene.id }}">
+              <button class="button-quiet">Suggest matching media</button>
+            </form>
+            <div class="form-actions">
+              <form method="post">{% csrf_token %}{% include "workspace/partials/selection_fields.html" %}<input type="hidden" name="action" value="move_scene"><input type="hidden" name="scene_id" value="{{ scene.id }}"><input type="hidden" name="direction" value="up"><button class="button-quiet button-small">Move up</button></form>
+              <form method="post">{% csrf_token %}{% include "workspace/partials/selection_fields.html" %}<input type="hidden" name="action" value="move_scene"><input type="hidden" name="scene_id" value="{{ scene.id }}"><input type="hidden" name="direction" value="down"><button class="button-quiet button-small">Move down</button></form>
+            </div>
+          </div>
+        </div>
+      </section>
+    {% empty %}<div class="empty">Build scenes from an approved script or add one manually.</div>{% endfor %}
+  {% else %}<div class="empty">Create a project before editing scenes.</div>{% endif %}
+{% endblock %}

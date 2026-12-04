@@ -1,0 +1,64 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  {% if selected_project %}
+    <div class="grid grid-2">
+      <section class="card">
+        <h2>Render configuration</h2>
+        <p class="hint">FFmpeg CPU render · one active job at a time · videos are validated before publication.</p>
+        {% if missing_visuals %}<div class="warning-box">Scene visuals missing: {% for number in missing_visuals %}{{ number }}{% if not forloop.last %}, {% endif %}{% endfor %}. Cinematic mode requires a visual for each scene.</div>{% endif %}
+        <form method="post" class="stack">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="start_render">
+          <div class="field-grid">
+            <label>Resolution<select name="resolution"><option value="720p">720p (recommended)</option><option value="1080p">1080p (higher CPU/RAM)</option></select></label>
+            <label>CPU preset<select name="preset">{% for preset in quality_presets %}<option {% if preset == "Balanced" %}selected{% endif %}>{{ preset }}</option>{% endfor %}</select></label>
+          </div>
+          <label class="check"><input type="checkbox" name="require_visuals" checked>Cinematic mode: require a visual for every scene</label>
+          <label class="check"><input type="checkbox" name="burn_subtitles">Burn subtitles into the video (off by default)</label>
+          {% if active_job %}<p class="warning-box">A render is already {{ active_job.status|lower }}. Wait for it to finish before starting another.</p>{% endif %}
+          <button {% if active_job or not scenes %}disabled{% endif %}>Start render</button>
+        </form>
+        <p class="hint" style="margin-top:12px">Still images receive a slow cinematic push and pan. Fade briefly passes through black; dissolve smoothly crossfades scenes. Assign reviewed media in Scene Editor before rendering.</p>
+      </section>
+      <section class="card">
+        <h2>Audio mix</h2>
+        <form method="post" class="stack">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="save_audio_mix">
+          <label>Background music<select name="music_asset_id"><option value="">No background music</option>{% for asset in music_assets %}<option value="{{ asset.id }}" {% if audio_settings.music_asset_id == asset.id %}selected{% endif %}>{{ asset.file_name }}</option>{% endfor %}</select></label>
+          <div class="field-grid">
+            <label>Narration volume (0–2)<input type="number" name="narration_volume" min="0" max="2" step="0.05" value="{{ audio_settings.narration_volume }}"></label>
+            <label>Music volume (0–0.5)<input type="number" name="music_volume" min="0" max="0.5" step="0.01" value="{{ audio_settings.music_volume }}"></label>
+            <label>Fade-in seconds<input type="number" name="fade_in_seconds" min="0" max="30" step="0.5" value="{{ audio_settings.fade_in_seconds }}"></label>
+            <label>Fade-out seconds<input type="number" name="fade_out_seconds" min="0" max="30" step="0.5" value="{{ audio_settings.fade_out_seconds }}"></label>
+          </div>
+          <button class="button-quiet">Save audio mix</button>
+        </form>
+      </section>
+    </div>
+    <section class="card section-title">
+      <div class="split"><div><h2>Render jobs</h2><p class="hint">Refresh this page to update progress.</p></div><a class="button button-quiet" href="{% url 'rendering:renderer' %}?project_id={{ project_id }}&kind={{ kind }}">Refresh</a></div>
+      {% for job in render_jobs %}
+        <div class="media-card" style="margin:10px 0">
+          <div class="split"><strong>{{ job.kind|title }} · {{ job.id|slice:":8" }}</strong><span class="pill {% if job.status == 'Completed' %}good{% elif job.status == 'Failed' %}warn{% endif %}">{{ job.status }}</span></div>
+          {% if job.status == "Running" or job.status == "Pending" %}
+            <div class="meter" style="margin:10px 0"><span style="width:{{ job.progress }}%"></span></div>
+            <p class="hint">Scene {{ job.current_scene }} · {{ job.progress|floatformat:0 }}%{% if job.eta_seconds != None %} · about {{ job.eta_seconds }}s remaining{% endif %}</p>
+            <form method="post">{% csrf_token %}{% include "workspace/partials/selection_fields.html" %}<input type="hidden" name="action" value="cancel_render"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="button-danger button-small">Cancel render</button></form>
+          {% endif %}
+          {% if job.error_message %}<p class="bad-text">{{ job.error_message }}</p>{% endif %}
+          {% if job.log_path %}<p class="hint">Log: {{ job.log_path }}</p>{% endif %}
+        </div>
+      {% empty %}<div class="empty">No render jobs for this project.</div>{% endfor %}
+    </section>
+    <section class="card section-title">
+      <h2>Validated outputs</h2>
+      {% for output in render_outputs %}
+        <div class="grid grid-2 media-card" style="margin-bottom:12px">
+          <div><video class="preview" controls preload="metadata" src="{% url 'output-preview' output_id=output.id %}"></video></div>
+          <div><span class="pill">{{ output.kind|title }} · {{ output.width }}×{{ output.height }}</span><p class="hint">{{ output.duration_seconds|floatformat:1 }} seconds</p><p><code>{{ output.file_path }}</code></p><p class="hint">Sidecar subtitles are generated whether or not subtitles are burned into the video.</p></div>
+        </div>
+      {% empty %}<div class="empty">No validated video output yet.</div>{% endfor %}
+    </section>
+  {% else %}<div class="empty">Create a project before rendering.</div>{% endif %}
+{% endblock %}

@@ -1,0 +1,34 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  <div class="grid grid-2">
+    <section class="card">
+      <h2>Render jobs</h2>
+      {% for job in render_jobs %}
+        <div class="media-card" style="margin-bottom:10px">
+          <div class="split"><strong>{{ job.kind|title }} · {{ job.id|slice:":8" }}</strong><span class="pill {% if job.status == 'Completed' %}good{% elif job.status == 'Failed' %}warn{% endif %}">{{ job.status }}</span></div>
+          <p class="hint">Project {{ job.project_id|slice:":8" }} · {{ job.created_at }} · {{ job.progress|floatformat:0 }}%</p>
+          {% if job.error_message %}<p class="bad-text">{{ job.error_message }}</p>{% endif %}
+        </div>
+      {% empty %}<div class="empty">No render jobs yet.</div>{% endfor %}
+    </section>
+    <section class="card">
+      <h2>Manual upload history</h2>
+      {% for item in upload_history %}
+        <div class="media-card" style="margin-bottom:10px">
+          <div class="split"><strong>{{ item.project_title }}</strong><span class="pill">{{ item.status }}</span></div>
+          <p class="hint">{{ item.kind|default:"Video" }} · {{ item.privacy_status|title }} · {{ item.created_at }}</p>
+        </div>
+      {% empty %}<div class="empty">No upload checklists yet.</div>{% endfor %}
+    </section>
+  </div>
+  {% if selected_project %}
+    <section class="card section-title"><h2>Outputs for {{ selected_project.title }}</h2>
+      {% for output in render_outputs %}
+        <div class="grid grid-2 media-card" style="margin-bottom:12px">
+          <video class="preview" controls preload="metadata" src="{% url 'output-preview' output_id=output.id %}"></video>
+          <div><span class="pill">{{ output.kind|title }} · {{ output.width }}×{{ output.height }}</span><p class="hint">{{ output.duration_seconds|floatformat:1 }}s · {{ output.created_at }}</p><code>{{ output.file_path }}</code></div>
+        </div>
+      {% empty %}<div class="empty">No validated outputs for this project.</div>{% endfor %}
+    </section>
+  {% endif %}
+{% endblock %}

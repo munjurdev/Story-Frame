@@ -1,0 +1,35 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  {% if selected_project %}
+    <div class="grid grid-2">
+      <section class="card">
+        <h2>{{ kind|title }} video metadata</h2>
+        <p class="hint">Metadata is saved locally and must be reviewed for accuracy, attribution, and YouTube policy before publishing.</p>
+        <form method="post" class="stack">
+          {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+          <input type="hidden" name="action" value="save_metadata">
+          <label>Video title<input name="video_title" maxlength="100" required value="{{ metadata.video_title|default:'' }}"></label>
+          <label>Description<textarea name="description" maxlength="5000">{{ metadata.description|default:'' }}</textarea></label>
+          <div class="field-grid">
+            <label>Tags<input name="tags" maxlength="1000" value="{{ metadata.tags|default:'' }}"></label>
+            <label>Hashtags<input name="hashtags" maxlength="500" value="{{ metadata.hashtags|default:'' }}"></label>
+            <label>Category<select name="category">{% for category in youtube_categories %}<option {% if metadata.category == category %}selected{% endif %}>{{ category }}</option>{% endfor %}</select></label>
+            <label>Thumbnail<select name="thumbnail_path"><option value="">No thumbnail selected</option>{% for thumbnail in thumbnails %}<option value="{{ thumbnail }}" {% if metadata.thumbnail_path == thumbnail|stringformat:"s" %}selected{% endif %}>{{ thumbnail.name }}</option>{% endfor %}</select></label>
+            <label class="wide">Source references<textarea name="source_references" maxlength="10000">{{ metadata.source_references|default:'' }}</textarea></label>
+          </div>
+          <button>Save metadata</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Thumbnail preview</h2>
+        {% if thumbnail_filename %}
+          <img class="preview" src="{% url 'thumbnail-preview' project_id=project_id filename=thumbnail_filename %}" alt="Selected thumbnail">
+          <p class="hint">{{ metadata.thumbnail_path }}</p>
+        {% else %}
+          <div class="empty">Generate a thumbnail and select it here.</div>
+        {% endif %}
+        <div class="form-actions"><a class="button button-quiet" href="{% url 'publishing:thumbnails' %}?project_id={{ project_id }}&kind={{ kind }}">Open thumbnail studio</a></div>
+      </section>
+    </div>
+  {% else %}<div class="empty">Create a project before managing video metadata.</div>{% endif %}
+{% endblock %}

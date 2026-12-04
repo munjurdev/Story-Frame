@@ -1,0 +1,53 @@
+{% extends "workspace/base.html" %}
+{% load static %}
+{% block content %}
+  <section class="hero-panel">
+    <div class="hero-copy">
+      <span class="hero-kicker"><span class="status-dot"></span> YOUR CREATIVE WORKSPACE</span>
+      <h2>Every great frame<br>begins with a <span class="hero-highlight">story.</span></h2>
+      <p>Shape your script, build voice-led scenes, and bring the final cut together in one calm, focused studio.</p>
+      <a class="button hero-button" href="{% url 'projects:index' %}">Start a project <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="hero-art">
+      <img class="hero-image" src="{% static 'workspace/storyframe-hero.svg' %}" alt="Illustrated cinematic valley at dusk">
+      <div class="hero-art-overlay">
+        <div class="art-topline"><span>STORYFRAME ORIGINAL</span><span class="art-live"><i></i> VISUAL STORY</span></div>
+        <div class="art-bottomline"><span>MAKE EVERY FRAME MEAN SOMETHING</span><span>SF / 01</span></div>
+      </div>
+      <span class="art-corner-label">A STORY IN MOTION</span>
+    </div>
+  </section>
+  <div class="dashboard-metrics">
+    <div class="card metric-card"><div class="metric-topline"><span class="metric-label">Projects</span><span class="metric-symbol">P</span></div><div class="metric">{{ projects_count }}</div><div class="metric-note">Stories in your workspace</div></div>
+    <div class="card metric-card"><div class="metric-topline"><span class="metric-label">Media library</span><span class="metric-symbol">M</span></div><div class="metric">{{ assets_count }}</div><div class="metric-note">Available visual assets</div></div>
+    <div class="card metric-card"><div class="metric-topline"><span class="metric-label">Render jobs</span><span class="metric-symbol">R</span></div><div class="metric">{{ render_jobs|length }}</div><div class="metric-note">Recent production activity</div></div>
+    <div class="card metric-card"><div class="metric-topline"><span class="metric-label">Upload prep</span><span class="metric-symbol">U</span></div><div class="metric">{{ uploads|length }}</div><div class="metric-note">Ready for your review</div></div>
+  </div>
+  <div class="dashboard-grid">
+    <section class="card workflow-card">
+      <div class="section-heading">
+        <div><span class="eyebrow">FROM IDEA TO FINAL CUT</span><h2>Production flow</h2></div>
+        <span class="pill">4 key steps</span>
+      </div>
+      <div class="workflow-list">
+        <a class="workflow-step" href="{% url 'scripts:index' %}"><span class="step-number">01</span><span class="step-copy"><strong>Write the story</strong><small>Import, shape, and approve your script.</small></span><span class="step-arrow" aria-hidden="true">↗</span></a>
+        <a class="workflow-step" href="{% url 'narration:index' %}"><span class="step-number">02</span><span class="step-copy"><strong>Find the voice</strong><small>Create narration locally with Piper.</small></span><span class="step-arrow" aria-hidden="true">↗</span></a>
+        <a class="workflow-step" href="{% url 'scenes:index' %}"><span class="step-number">03</span><span class="step-copy"><strong>Build the scenes</strong><small>Match visuals and timing to the voice.</small></span><span class="step-arrow" aria-hidden="true">↗</span></a>
+        <a class="workflow-step" href="{% url 'rendering:renderer' %}"><span class="step-number">04</span><span class="step-copy"><strong>Render the film</strong><small>Review and export your finished video.</small></span><span class="step-arrow" aria-hidden="true">↗</span></a>
+      </div>
+      <p class="workflow-note">Visuals are added manually. Use each scene's prompt with your preferred image tool, then upload original or licensed media.</p>
+    </section>
+    <section class="card recent-card">
+      <div class="section-heading"><div><span class="eyebrow">LATEST ACTIVITY</span><h2>Recent renders</h2></div><a class="text-link" href="{% url 'workspace:history' %}">View history <span aria-hidden="true">→</span></a></div>
+      {% for job in render_jobs %}
+        <div class="render-row">
+          <span class="render-icon">▶</span>
+          <span class="render-details"><strong>{{ job.kind|title }} video</strong><small>Job {{ job.id|slice:":8" }}</small></span>
+          <span class="pill {% if job.status == 'Completed' %}good{% else %}warn{% endif %}">{{ job.status }}</span>
+        </div>
+      {% empty %}
+        <div class="empty empty-activity"><span class="empty-icon">✦</span><strong>Your next story starts here</strong><span>No render jobs yet. Create a project to begin.</span><a class="text-link" href="{% url 'projects:index' %}">Create a project <span aria-hidden="true">→</span></a></div>
+      {% endfor %}
+    </section>
+  </div>
+{% endblock %}

@@ -1,0 +1,40 @@
+{% extends "workspace/base.html" %}
+{% block content %}
+  <div class="grid grid-2">
+    <section class="card">
+      <h2>Runtime status</h2>
+      <div class="table-wrap"><table>
+        <tbody>
+          <tr><th>Python</th><td>{{ config.python_version }}</td></tr>
+          <tr><th>FFmpeg</th><td>{{ ffmpeg_status }}</td></tr>
+          <tr><th>FFprobe</th><td>{{ ffprobe_status }}</td></tr>
+          <tr><th>Piper CLI</th><td>{{ piper_status }}</td></tr>
+          <tr><th>Pexels integration</th><td>{% if config.pexels_enabled %}Enabled by explicit opt-in{% else %}Disabled by default{% endif %}</td></tr>
+          <tr><th>Pexels key</th><td>{% if config.pexels_api_key %}Configured{% else %}Not configured{% endif %}</td></tr>
+          <tr><th>YouTube credentials</th><td>{% if config.youtube_client_id and config.youtube_client_secret %}Configured{% else %}Not configured{% endif %}</td></tr>
+          <tr><th>Free disk space</th><td>{{ free_space_gb|floatformat:1 }} GB</td></tr>
+        </tbody>
+      </table></div>
+      <p class="hint">Credential values are never displayed. Keep this development server bound to localhost.</p>
+    </section>
+    <section class="card">
+      <h2>Database backup</h2>
+      <p class="hint">Active database: <code>{{ database_path }}</code></p>
+      <p class="hint">Backups contain SQLite records only. Back up project media and generated videos separately.</p>
+      <form method="post">{% csrf_token %}{% include "workspace/partials/selection_fields.html" %}<input type="hidden" name="action" value="create_backup"><button>Create database backup</button></form>
+      <div class="section-title"><h3>Existing backups</h3></div>
+      {% for backup in backups %}<p class="hint">{{ backup.name }}</p>{% empty %}<p class="hint">No backup files found.</p>{% endfor %}
+    </section>
+  </div>
+  <section class="card section-title">
+    <h2>Restore database</h2>
+    <p class="warning-box">Restoring replaces the active SQLite database. The current database is backed up first. Media and project files are not changed.</p>
+    <form method="post" enctype="multipart/form-data" class="stack">
+      {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
+      <input type="hidden" name="action" value="restore_database">
+      <label>StoryFrame backup file<input type="file" name="backup_file" accept=".sqlite3,.db" required></label>
+      <label class="check"><input type="checkbox" name="confirmed">I understand and want to restore the selected database.</label>
+      <button class="button-danger">Restore database</button>
+    </form>
+  </section>
+{% endblock %}
