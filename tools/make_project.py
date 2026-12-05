@@ -57,7 +57,7 @@ from apps.narration.services import (  # noqa: E402
     model_stem,
     save_voice_settings,
 )
-from apps.projects.services import create_project  # noqa: E402
+from apps.projects.services import PROJECTS_DIR, create_project  # noqa: E402
 from apps.rendering.models import RenderJob  # noqa: E402
 from apps.rendering.renderer import get_render_outputs, start_render  # noqa: E402
 from apps.scenes.services import (  # noqa: E402
@@ -348,6 +348,13 @@ def main() -> int:
     parser.add_argument("--preset", default="High Quality", choices=["Fast", "Balanced", "High Quality"])
     parser.add_argument("--no-render", action="store_true", help="Prepare everything but do not render")
     parser.add_argument("--beats-file", type=Path, default=None, help="Override the built-in beat list (JSON)")
+    parser.add_argument(
+        "--projects-dir",
+        type=Path,
+        default=None,
+        help="Where to create project folders (default: <repo>/projects). "
+        "Mainly useful for isolated test runs.",
+    )
     args = parser.parse_args()
 
     title = args.title.strip()
@@ -365,7 +372,9 @@ def main() -> int:
     print(f"\n=== StoryFrame Studio: creating '{title}' ===")
     # An empty category (the form now starts blank) falls back to the default.
     category = (args.category or "").strip() or "Unsolved Mysteries"
-    project = create_project(title, category, topic)
+    # --projects-dir defaults to the app's normal projects folder.
+    projects_dir = args.projects_dir or PROJECTS_DIR
+    project = create_project(title, category, topic, projects_dir=projects_dir)
     project_id = project["id"]
     project_dir = Path(project["project_dir"])
     print(f"  project id: {project_id}")
@@ -395,7 +404,7 @@ def main() -> int:
     voice_path = choose_voice(args.kind, args.voice)
     save_voice_settings(project_id, voice_path)
     stage(STAGE_NARRATION, "start")
-    narration = generate_narration(project_id, args.kind, replace_existing=True)
+    narration = generate_narration(project_id, args.kind, replace_existing=True, projects_dir=projects_dir)
     print(f"  narration: {narration.name} ({narration.stat().st_size / 1e6:.1f} MB)")
     stage(STAGE_NARRATION, "ok", voice=model_stem(Path(voice_path)))
 

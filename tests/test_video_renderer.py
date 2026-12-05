@@ -370,7 +370,13 @@ def test_build_script_falls_back_to_template_when_no_script_given():
 
 
 def test_pasted_script_is_used_verbatim(tmp_path):
-    """A supplied script file replaces the template and gets approved."""
+    """A supplied script file replaces the template and gets approved.
+
+    Runs the real pipeline as a subprocess but fully isolated: a throw-away
+    database and project folder. Without isolation this test wrote a real
+    "Paste Test" project into the app's own database and projects folder on
+    every test run.
+    """
     import subprocess
     import sys
 
@@ -378,6 +384,24 @@ def test_pasted_script_is_used_verbatim(tmp_path):
     script_path.write_text(
         "Line one of my own story.\nLine two of my own story.\n",
         encoding="utf-8",
+    )
+    db_path = tmp_path / "isolated.sqlite3"
+    projects_dir = tmp_path / "projects"
+
+    # The subprocess uses a throw-away database, so create its schema first.
+    # (The app's real database is already migrated; a brand-new file is not.)
+    subprocess.run(
+        [
+            sys.executable,
+            "manage.py",
+            "migrate",
+            "--noinput",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        cwd=os.getcwd(),
+        env={**os.environ, "PYTHONPATH": os.getcwd(), "DJANGO_DB_PATH": str(db_path)},
     )
 
     result = subprocess.run(
@@ -393,12 +417,14 @@ def test_pasted_script_is_used_verbatim(tmp_path):
             "--no-render",
             "--script-file",
             str(script_path),
+            "--projects-dir",
+            str(projects_dir),
         ],
         capture_output=True,
         text=True,
         timeout=300,
         cwd=os.getcwd(),
-        env={**os.environ, "PYTHONPATH": os.getcwd()},
+        env={**os.environ, "PYTHONPATH": os.getcwd(), "DJANGO_DB_PATH": str(db_path)},
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "from file" in result.stdout
@@ -407,3 +433,7 @@ def test_pasted_script_is_used_verbatim(tmp_path):
     # replaced the template rather than being ignored.
     assert "12 words" in result.stdout
     assert "from file" in result.stdout
+
+    # Isolation proof: the run created its own folder and its own database.
+    assert any(projects_dir.iterdir()), "expected an isolated project folder"
+    assert db_path.exists(), "expected the subprocess to create the isolated database"

@@ -60,7 +60,9 @@ WSGI_APPLICATION = 'core.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'storyframe.sqlite3',
+        # The database path is overridable for isolated tests/tooling runs;
+        # production still uses the default file next to the project.
+        'NAME': os.getenv("DJANGO_DB_PATH") or BASE_DIR / "storyframe.sqlite3",
         'TEST': {'NAME': BASE_DIR / 'test_storyframe.sqlite3'},
     }
 }
