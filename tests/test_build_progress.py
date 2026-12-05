@@ -4,6 +4,9 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import tools.make_project as tool
+from django.db import OperationalError
+
 import pytest
 
 from apps.projects import builds
@@ -259,3 +262,75 @@ def test_exit_zero_without_verify_stage_still_finishes_consistently():
     assert "Build finished" in job["summary"]
 
     BuildJob.objects.filter(pk=job_id).delete()
+
+
+def test_scene_creation_retries_when_database_is_locked(monkeypatch):
+    """A locked database should be retried, not abort the build."""
+    import tools.make_project as tool
+
+    calls = {"n": 0}
+
+    def flaky(project_id, kind, **kwargs):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise OperationalError("database is locked")
+        return [{"id": "s1", "duration_seconds": 4.0}]
+
+    monkeypatch.setattr("apps.scenes.services.generate_scenes_from_narration", flaky)
+
+    scenes = tool._create_scenes_with_retry("project-1", "long", attempts=4, delay=0.01)
+    assert len(scenes) == 1
+    assert calls["n"] == 3
+
+
+def test_scene_creation_does_not_swallow_other_errors(monkeypatch):
+    """Non-lock database errors should surface immediately."""
+    import tools.make_project as tool
+
+    def broken(project_id, kind, **kwargs):
+        raise OperationalError("no such table: scenes")
+
+    monkeypatch.setattr("apps.scenes.services.generate_scenes_from_narration", broken)
+    with pytest.raises(OperationalError):
+        tool._create_scenes_with_retry("project-1", "long", attempts=3, delay=0.01)
+
+
+def test_retries_past_busy_timeout(monkeypatch):
+    calls = {"n": 0}
+
+    def locked_then_ok(project_id, kind, **kwargs):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise OperationalError("database is locked (timeout expired)")
+        return [{"id": "s1", "duration_seconds": 3.0}]
+
+    monkeypatch.setattr("apps.scenes.services.generate_scenes_from_narration", locked_then_ok)
+    scenes = tool._create_scenes_with_retry("pid", "long", attempts=5, delay=0.01)
+    assert len(scenes) == 1
+    assert calls["n"] == 3
+
+
+def test_gives_up_after_attempts(monkeypatch):
+    calls = {"n": 0}
+
+    def always_locked(project_id, kind, **kwargs):
+        calls["n"] += 1
+        raise OperationalError("database is locked")
+
+    monkeypatch.setattr("apps.scenes.services.generate_scenes_from_narration", always_locked)
+    with pytest.raises(OperationalError):
+        tool._create_scenes_with_retry("pid", "long", attempts=3, delay=0.01)
+    assert calls["n"] == 3
+
+
+def test_non_lock_error_is_not_retried(monkeypatch):
+    calls = {"n": 0}
+
+    def broken(project_id, kind, **kwargs):
+        calls["n"] += 1
+        raise OperationalError("no such table: scenes")
+
+    monkeypatch.setattr("apps.scenes.services.generate_scenes_from_narration", broken)
+    with pytest.raises(OperationalError):
+        tool._create_scenes_with_retry("pid", "long", attempts=5, delay=0.01)
+    assert calls["n"] == 1

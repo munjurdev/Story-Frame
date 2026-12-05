@@ -326,6 +326,33 @@ def _probe_mp4(path: Path) -> dict | None:
 # ---------------------------------------------------------------- main
 
 
+def _create_scenes_with_retry(project_id: str, kind: str, attempts: int = 5, delay: float = 1.0):
+    """Create scenes, retrying if SQLite briefly refuses the write lock.
+
+    The web app and the build process share the database. Scene creation is a
+    short write, but a second writer can make SQLite say "database is locked"
+    before its own busy timeout would wait. Retrying here turns that transient
+    error into a few seconds of waiting instead of a failed build.
+    """
+    from django.db import OperationalError
+
+    from apps.scenes.services import generate_scenes_from_narration
+
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return generate_scenes_from_narration(project_id, kind)
+        except OperationalError as exc:
+            if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                raise
+            last_error = exc
+            if attempt == attempts:
+                break
+            print(f"  database busy, retrying ({attempt}/{attempts})...")
+            time.sleep(delay)
+    raise last_error  # type: ignore[misc]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Create a complete StoryFrame project and render it.")
     parser.add_argument("--title", default="")
@@ -409,7 +436,7 @@ def main() -> int:
     stage(STAGE_NARRATION, "ok", voice=model_stem(Path(voice_path)))
 
     # 3. split the finished audio into scenes with real timing
-    scenes = generate_scenes_from_narration(project_id, args.kind)
+    scenes = _create_scenes_with_retry(project_id, args.kind)
     total = sum(float(scene["duration_seconds"]) for scene in scenes)
     print(f"  scenes: {len(scenes)}, timing from narration ({total:.1f}s)")
     stage(STAGE_SCENES, "ok", count=len(scenes), duration=round(total, 1))

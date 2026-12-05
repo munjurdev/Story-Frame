@@ -64,6 +64,10 @@ DATABASES = {
         # production still uses the default file next to the project.
         'NAME': os.getenv("DJANGO_DB_PATH") or BASE_DIR / "storyframe.sqlite3",
         'TEST': {'NAME': BASE_DIR / 'test_storyframe.sqlite3'},
+        # The web app and a background build share this SQLite file. Give writers
+        # a busy timeout instead of failing instantly with "database is locked"
+        # when the other side is writing for a moment.
+        'OPTIONS': {'timeout': 30},
     }
 }
 
