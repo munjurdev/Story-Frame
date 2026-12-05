@@ -32,11 +32,20 @@
     </div>
     <div class="section-title split"><div><h2>Scene review</h2><p class="hint">Assign a visual to each scene for cinematic rendering. Prompts are copyable; images are not generated automatically.</p></div><span class="pill">{{ scenes|length }} scenes · {{ aspect_ratio }}</span></div>
     {% for scene in scenes %}
-      <section class="card scene-card" style="margin-bottom:13px">
+      <section class="card scene-card" id="scene-{{ scene.scene_number }}" style="margin-bottom:13px">
         <div class="card-heading">
           <div><h3>Scene {{ scene.scene_number }}</h3><span class="pill {% if scene.reviewed %}good{% else %}warn{% endif %}">{% if scene.reviewed %}Reviewed{% else %}Needs review{% endif %}</span></div>
-          {% if scene.media_asset_id %}<span class="pill">Visual assigned</span>{% else %}<span class="pill warn">Visual missing</span>{% endif %}
+          {% if scene.media_asset_id %}
+            {% if scene.visual_blockers %}<span class="pill bad">Visual blocked</span>
+            {% else %}<span class="pill good">Visual cleared</span>{% endif %}
+          {% else %}<span class="pill warn">Visual missing</span>{% endif %}
         </div>
+        {% if scene.visual_blockers %}
+          <div class="warning-box" style="margin:12px 0 0">
+            <strong>This scene cannot render yet:</strong>
+            {% for reason in scene.visual_blockers %}{{ reason }}{% if not forloop.last %} {% endif %}{% endfor %}
+          </div>
+        {% endif %}
         {% if scene.media_file_path %}
           {% if scene.media_asset_type == "image" %}<img class="preview" style="max-height:270px;margin:12px 0" src="{% url 'asset-preview' asset_id=scene.media_asset_id %}" alt="Scene {{ scene.scene_number }}">
           {% elif scene.media_asset_type == "video" %}<video class="preview" style="max-height:270px;margin:12px 0" controls src="{% url 'asset-preview' asset_id=scene.media_asset_id %}"></video>{% endif %}
@@ -47,6 +56,9 @@
 {{ scene.narration_text }}
 Composition: {{ aspect_ratio }}, detailed environment, photorealistic textures, dramatic natural lighting, atmospheric depth, coherent visual storytelling. Keep recurring characters visually consistent. No text, subtitles, captions, logos, watermarks, or copied characters.</pre>
         </details>
+        {% if scene.visual_blockers %}
+          <p class="hint">Use the "Assigned image / video" box above to pick a cleared asset, then tick "I reviewed this scene and its assigned visual" and save. Unreviewed library assets are shown in Media &amp; Copyright; a scene never borrows one automatically.</p>
+        {% endif %}
         {% if scene.suggestions %}
           <p class="hint">Filename matches to inspect: {% for item in scene.suggestions %}{{ item.file_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
         {% endif %}

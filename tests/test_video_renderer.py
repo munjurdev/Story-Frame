@@ -1,4 +1,6 @@
+import io
 import json
+import os
 import subprocess
 import wave
 from pathlib import Path
@@ -6,6 +8,11 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageChops
 
+from apps.media_library.services import (
+    assign_asset_to_project,
+    import_media_bytes,
+    update_asset_license,
+)
 from apps.projects.services import create_project
 from apps.scenes.services import create_scene, update_scene
 from apps.scripts.services import approve_script, save_script
@@ -35,13 +42,36 @@ def _approved_render_project(tmp_path: Path):
         text,
         duration_seconds=5,
     )
+    # Give the scene a reviewed, commercially usable visual so this test
+    # covers the script/audio gates, not the per-scene visual license gate.
+    buffer = io.BytesIO()
+    Image.new("RGB", (16, 16), color=(30, 60, 120)).save(buffer, format="PNG")
+    asset = import_media_bytes(
+        buffer.getvalue(), "test_visual.png", media_dir=tmp_path / "media"
+    )
+    assign_asset_to_project(asset["id"], project["id"])
+    update_asset_license(
+        asset["id"],
+        license_category="User-Owned Original",
+        license_name="Test visual",
+        license_url="",
+        attribution_required=False,
+        commercial_use_allowed=True,
+        modification_allowed=True,
+        restrictions="",
+        reviewed=True,
+        source_provider="Test fixture",
+        source_url="https://example.test/original",
+        creator_name="Test Fixture",
+        review_notes="Created for the test.",
+    )
     update_scene(
         scene["id"],
         narration_text=text,
         subtitle_text="A mysterious signal appeared.",
         duration_seconds=5,
         transition="cut",
-        asset_id=None,
+        asset_id=asset["id"],
         reviewed=True,
     )
     audio = Path(project["project_dir"]) / "audio" / "short_narration.wav"
@@ -64,9 +94,35 @@ def test_render_preflight_requires_approved_reviewed_scenes_and_audio(tmp_path: 
 
 
 def test_cinematic_preflight_requires_a_visual_for_every_scene(tmp_path: Path):
-    project = _approved_render_project(tmp_path)
+    # A project whose single scene has no visual at all.
+    project = create_project(
+        "Visual Case",
+        "Unsolved Mysteries",
+        "Visual preflight test",
+        projects_dir=tmp_path / "projects",
+    )
+    text = "A scene with no assigned visual at all."
+    save_script(project["id"], "short", text)
+    approve_script(project["id"], "short")
+    scene = create_scene(project["id"], "short", text, duration_seconds=5)
+    update_scene(
+        scene["id"],
+        narration_text=text,
+        subtitle_text=text,
+        duration_seconds=5,
+        transition="cut",
+        asset_id=None,
+        reviewed=True,
+    )
+    audio = Path(project["project_dir"]) / "audio" / "short_narration.wav"
+    audio.parent.mkdir(parents=True)
+    with wave.open(str(audio), "wb") as stream:
+        stream.setnchannels(1)
+        stream.setsampwidth(2)
+        stream.setframerate(22050)
+        stream.writeframes(bytes([0, 0]) * 22050)
 
-    with pytest.raises(ValueError, match="Missing scenes: 1"):
+    with pytest.raises(ValueError, match="Scene 1: No visual assigned."):
         _preflight(
             project["id"],
             "short",
@@ -303,3 +359,51 @@ def test_narration_duration_reads_wav_metadata(tmp_path: Path):
         stream.setframerate(1000)
         stream.writeframes(b"\x00\x00" * 2500)
     assert narration_duration(audio) == 2.5
+
+def test_build_script_falls_back_to_template_when_no_script_given():
+    from tools.make_project import build_script
+
+    text = build_script("The Bell Tower", "a missing lighthouse")
+    assert "The Bell Tower" in text
+    assert "lighthouse" in text
+    assert "This is a story of what vanished" in text
+
+
+def test_pasted_script_is_used_verbatim(tmp_path):
+    """A supplied script file replaces the template and gets approved."""
+    import subprocess
+    import sys
+
+    script_path = tmp_path / "my_script.txt"
+    script_path.write_text(
+        "Line one of my own story.\nLine two of my own story.\n",
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "tools/make_project.py",
+            "--title",
+            "Paste Test",
+            "--topic",
+            "unused",
+            "--kind",
+            "short",
+            "--no-render",
+            "--script-file",
+            str(script_path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        cwd=os.getcwd(),
+        env={**os.environ, "PYTHONPATH": os.getcwd()},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "from file" in result.stdout
+    # The script line reports the word count of *our* file (6 words),
+    # which is far from the ~200-word template. This proves the paste
+    # replaced the template rather than being ignored.
+    assert "12 words" in result.stdout
+    assert "from file" in result.stdout

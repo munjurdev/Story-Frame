@@ -2,15 +2,19 @@
 {% block content %}
   <div class="grid grid-2">
     <section class="card">
-      <div class="card-heading"><h2>Create a project</h2><span class="pill">5 fields</span></div>
+      <div class="card-heading"><h2>Create a project</h2><span class="pill">1 optional field</span></div>
       <p class="hint">Fill this in once. The studio writes the narration, chooses the visuals, builds the scenes, and renders the film. You do not need the script, voice, media or render steps.</p>
       <form method="post">
         {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
         <input type="hidden" name="action" value="create_project">
         <div class="field-grid">
           <label>Project title<input name="title" required maxlength="200" placeholder="The Vanishing Village"></label>
-          <label>Category<select name="category">{% for category in project_categories %}<option>{{ category }}</option>{% endfor %}</select></label>
-          <label class="wide">Topic or subject<textarea name="topic" required maxlength="2000" placeholder="A village disappears overnight; a journalist investigates."></textarea></label>
+          <label>Category<input name="category" list="category-options" maxlength="80" value="" placeholder="e.g. Unsolved Mysteries"><datalist id="category-options">{% for category in project_categories %}<option value="{{ category }}">{% endfor %}</datalist></label>
+          <label class="wide">Topic or subject<textarea name="topic" maxlength="2000" placeholder="A village disappears overnight; a journalist investigates."></textarea></label>
+          <label class="wide">Your own script (optional)
+            <textarea name="script" rows="6" maxlength="100000" placeholder="Paste narration here to use your own wording. Leave empty to use the built-in template story."></textarea>
+            <small class="field-help">If you leave this empty, the studio writes a short template story from the title and topic. If you paste text, it is used exactly as written (about 650–1,200 words for long-form, 100–160 for short).</small>
+          </label>
           <label>Format
             <select name="kind">
               <option value="long">Long (~3 min)</option>
@@ -20,7 +24,7 @@
           <label>Voice model
             <select name="voice">
               <option value="">Choose a voice automatically</option>
-              {% for model in voice_models %}<option value="{{ model.name }}">{{ model.name }}</option>{% endfor %}
+              {% for model in voice_models %}<option value="{{ model }}">{{ model }}</option>{% endfor %}
             </select>
           </label>
           <label>Format resolution
@@ -37,12 +41,12 @@
             </select>
           </label>
         </div>
-        <div class="form-actions">
-          <button type="submit" name="auto_build" value="on">Create and build film</button>
+        <div class="form-actions form-actions-primary">
+          <button type="submit" name="auto_build" value="on" class="button-primary">Auto build</button>
           <button type="submit">Create empty project</button>
         </div>
       </form>
-      <p class="hint" style="margin-top:12px">The first button only creates the empty project; you then build the script and scenes by hand. The first film build downloads nothing: illustrations are generated locally, narration uses Piper, video uses FFmpeg. The build has its own time limit and writes a full log to logs/auto-build.log.</p>
+      <p class="hint" style="margin-top:12px">The second button only creates the empty project; you then build the script and scenes by hand. The first film build downloads nothing: illustrations are generated locally, narration uses Piper, video uses FFmpeg. The build has its own time limit and writes a full log to logs/auto-build.log. Note: illustrations come from a fixed beat list, so they may not match a custom script — assign your own images in Scene Editor for an exact match.</p>
     </section>
     <section class="card">
       <div class="card-heading"><h2>Your projects</h2><span class="pill">{{ projects|length }} total</span></div>
@@ -59,7 +63,7 @@
             <input type="hidden" name="action" value="update_project"><input type="hidden" name="target_project_id" value="{{ item.id }}">
             <div class="field-grid">
               <label>Title<input name="title" value="{{ item.title }}" required></label>
-              <label>Category<select name="category">{% for category in project_categories %}<option {% if item.category == category %}selected{% endif %}>{{ category }}</option>{% endfor %}</select></label>
+              <label>Category<input name="category" list="category-options-edit" maxlength="80" value="{{ item.category }}" placeholder="e.g. Unsolved Mysteries"><datalist id="category-options-edit">{% for category in project_categories %}<option value="{{ category }}">{% endfor %}</datalist></label>
               <label>Status<select name="status">{% for status in project_statuses %}<option {% if item.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></label>
               <label>Topic<input name="topic" value="{{ item.topic }}" required></label>
             </div>

@@ -278,6 +278,45 @@ def _asset_record(asset: MediaAsset) -> dict[str, Any]:
     return record
 
 
+def asset_block_reasons(asset: dict[str, Any]) -> list[str]:
+    """Return why an asset cannot clear a scene or a published render.
+
+    The scene editor and the project report share this so they always name the
+    same missing evidence and never disagree about what is allowed.
+    """
+    reasons: list[str] = []
+    category = asset["license_category"] or "License Unknown"
+    if not (asset["creator_name"] or "").strip():
+        reasons.append("Creator is not recorded.")
+    if not (asset["license_name"] or "").strip():
+        reasons.append("License is not recorded.")
+    if not (asset["source_url"] or "").strip() and not (
+        asset["review_notes"] or ""
+    ).strip():
+        reasons.append("Source URL or source review details are missing.")
+    if category in {"License Unknown", "Restricted"}:
+        reasons.append(f"License category is {category.lower()}.")
+    if not asset["reviewed"]:
+        reasons.append("License has not been reviewed.")
+    if not asset["commercial_use_allowed"]:
+        reasons.append("Commercial-use permission is not confirmed.")
+    if not asset["modification_allowed"]:
+        reasons.append("Modification permission is not confirmed.")
+    if category in {
+        "Verified Public Domain",
+        "Verified Creative Commons",
+        "Pexels Licensed",
+    } and (
+        not asset["license_name"] or not asset["license_url"] or not asset["source_url"]
+    ):
+        reasons.append("License name, evidence URL, or original source URL is missing.")
+    if category == "Permission Granted" and not (
+        asset["license_name"] and (asset["license_url"] or asset["review_notes"])
+    ):
+        reasons.append("Permission evidence details are missing.")
+    return reasons
+
+
 def get_asset(asset_id: str) -> dict[str, Any] | None:
     asset = (
         MediaAsset.objects.select_related("license_record")
@@ -430,36 +469,7 @@ def project_asset_report(
     assets = list_project_assets(project_id)
     blocked_reasons: dict[str, list[str]] = {}
     for asset in assets:
-        reasons = []
-        category = asset["license_category"]
-        if not (asset["creator_name"] or "").strip():
-            reasons.append("Creator is not recorded.")
-        if not (asset["license_name"] or "").strip():
-            reasons.append("License is not recorded.")
-        if not (asset["source_url"] or "").strip() and not (
-            asset["review_notes"] or ""
-        ).strip():
-            reasons.append("Source URL or source review details are missing.")
-        if category in {"License Unknown", "Restricted"}:
-            reasons.append(f"License category is {category.lower()}.")
-        if not asset["reviewed"]:
-            reasons.append("License has not been reviewed.")
-        if not asset["commercial_use_allowed"]:
-            reasons.append("Commercial-use permission is not confirmed.")
-        if not asset["modification_allowed"]:
-            reasons.append("Modification permission is not confirmed.")
-        if category in {
-            "Verified Public Domain",
-            "Verified Creative Commons",
-            "Pexels Licensed",
-        } and (
-            not asset["license_name"] or not asset["license_url"] or not asset["source_url"]
-        ):
-            reasons.append("License name, evidence URL, or original source URL is missing.")
-        if category == "Permission Granted" and not (
-            asset["license_name"] and (asset["license_url"] or asset["review_notes"])
-        ):
-            reasons.append("Permission evidence details are missing.")
+        reasons = asset_block_reasons(asset)
         if reasons:
             blocked_reasons[asset["id"]] = reasons
     missing_attribution = [
@@ -476,6 +486,38 @@ def project_asset_report(
         "missing_attribution_asset_ids": missing_attribution,
         "approved_render_allowed": not blocked_reasons and not missing_attribution,
     }
+
+
+def scene_visual_block_reasons(project_id: str) -> dict[str, dict[str, list[str]]]:
+    """Map each scene id to why its assigned visual cannot clear a render.
+
+    Scenes without a usable visual are included with their reasons so the editor
+    can name the problem per scene. Library assets that no scene uses never
+    appear here, so one stale review cannot block the whole film.
+    """
+    from apps.scenes.services import SCRIPT_KINDS, list_scenes
+
+    reasons_by_scene: dict[str, dict[str, list[str]]] = {}
+    scenes = [
+        scene
+        for scene_kind in SCRIPT_KINDS
+        for scene in list_scenes(project_id, scene_kind)
+    ]
+    for scene in scenes:
+        if not scene.get("media_asset_id"):
+            reasons_by_scene[scene["id"]] = {"reasons": ["No visual assigned."]}
+            continue
+        asset = get_asset(scene["media_asset_id"])
+        if asset is None:
+            reasons_by_scene[scene["id"]] = {
+                "reasons": ["Assigned media asset no longer exists."]
+            }
+            continue
+        reasons = asset_block_reasons(asset)
+        if not Path(asset["file_path"]).is_file():
+            reasons.append("Managed media file is missing.")
+        reasons_by_scene[scene["id"]] = {"reasons": reasons}
+    return reasons_by_scene
 
 
 def export_asset_manifest(

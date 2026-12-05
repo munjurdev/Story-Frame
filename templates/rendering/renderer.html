@@ -5,7 +5,23 @@
       <section class="card">
         <h2>Render configuration</h2>
         <p class="hint">FFmpeg CPU render · one active job at a time · videos are validated before publication.</p>
-        {% if missing_visuals %}<div class="warning-box">Scene visuals missing: {% for number in missing_visuals %}{{ number }}{% if not forloop.last %}, {% endif %}{% endfor %}. Cinematic mode requires a visual for each scene.</div>{% endif %}
+        {% if missing_visuals %}<div class="warning-box">Scene visuals missing: {% for number in missing_visuals %}{{ number }}{% if not forloop.last %}, {% endif %}{% endfor %}. These scenes will not render until each one has an assigned visual.</div>{% endif %}
+        {% if scene_visual_blockers %}
+          <div class="warning-box">
+            <strong>These scenes are blocked by license evidence</strong>
+            <ul style="margin:8px 0 0 18px">
+              {% for item in scene_visual_blockers %}
+                <li>
+                  <a href="{% url 'scenes:index' %}?project_id={{ project_id }}&kind={{ kind }}#scene-{{ item.scene_number }}">Scene {{ item.scene_number }}</a>:
+                  {% for reason in item.reasons %}{{ reason }}{% if not forloop.last %} {% endif %}{% endfor %}
+                </li>
+              {% endfor %}
+            </ul>
+            <div class="form-actions" style="margin-top:10px">
+              <a class="button button-small" href="{% url 'scenes:index' %}?project_id={{ project_id }}&kind={{ kind }}">Open Scene Editor</a>
+            </div>
+          </div>
+        {% endif %}
         <form method="post" class="stack">
           {% csrf_token %}{% include "workspace/partials/selection_fields.html" %}
           <input type="hidden" name="action" value="start_render">

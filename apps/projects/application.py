@@ -10,7 +10,7 @@ from typing import Any
 
 from django.conf import settings
 
-from apps.narration.services import list_voice_models
+from apps.narration.services import list_voice_models, model_stem
 from apps.projects.services import (
     create_project,
     delete_project,
@@ -60,6 +60,16 @@ def auto_build(request) -> str:
     if voice:
         command.extend(["--voice", voice])
 
+    # An optional pasted script overrides the built-in template story.
+    # It is passed through a temp file rather than argv so that very long
+    # scripts and any special characters survive the round trip intact.
+    pasted_script = (request.POST.get("script") or "").strip()
+    if pasted_script:
+        script_path = LOG_PATH.with_suffix(".script.txt")
+        script_path.parent.mkdir(parents=True, exist_ok=True)
+        script_path.write_text(pasted_script, encoding="utf-8")
+        command.extend(["--script-file", str(script_path)])
+
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     try:
         result = subprocess.run(
@@ -88,6 +98,9 @@ def auto_build(request) -> str:
             "Auto-build failed. See logs/auto-build.log for the full output.\n"
             + " | ".join(tail)
         )
+
+    # The pasted script is a build input, not a file the user needs to keep.
+    LOG_PATH.with_suffix(".script.txt").unlink(missing_ok=True)
 
     summary = [line.strip() for line in result.stdout.splitlines() if line.startswith("  ")]
     return "Auto-build finished.\n" + "\n".join(summary[-12:])
@@ -122,4 +135,6 @@ def handle_post(request, project_id, kind):
 
 
 def build_context(request, selected_project, kind, page):
-    return {"voice_models": [model.name for model in list_voice_models()]}
+    # The web form sends the stem (without ".onnx") so it matches the
+    # pipeline's voice lookup, which accepts the stem or the full file name.
+    return {"voice_models": [model_stem(m) for m in list_voice_models()]}

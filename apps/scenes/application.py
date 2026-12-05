@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from apps.rendering.audio import narration_duration
-from apps.media_library.services import list_project_assets
+from apps.media_library.services import list_project_assets, scene_visual_block_reasons
 from apps.scenes.services import (
     TRANSITIONS,
     create_scene,
@@ -81,9 +81,16 @@ def build_context(request, selected_project, kind, page):
             voice_seconds = None
     scene_seconds = sum(float(scene["duration_seconds"]) for scene in scenes)
     suggestions = request.session.get("scene_suggestions", {})
+    visual_blockers = scene_visual_block_reasons(project_id)
     return {
         "scenes": [
-            {**scene, "suggestions": suggestions.get(scene["id"], [])}
+            {
+                **scene,
+                "suggestions": suggestions.get(scene["id"], []),
+                "visual_blockers": visual_blockers.get(scene["id"], {}).get(
+                    "reasons", []
+                ),
+            }
             for scene in scenes
         ],
         "scene_assets": [

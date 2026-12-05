@@ -54,6 +54,7 @@ from apps.media_library.services import (  # noqa: E402
 from apps.narration.services import (  # noqa: E402
     generate_narration,
     list_voice_models,
+    model_stem,
     save_voice_settings,
 )
 from apps.projects.services import create_project  # noqa: E402
@@ -107,24 +108,37 @@ def build_script(title: str, topic: str) -> str:
 
 
 def choose_voice(kind: str, requested: str | None) -> str:
+    """Pick a Piper model, matching on its name without the file extension.
+
+    The web form sends the model name (e.g. ``en_US-joe-medium``); accepting the
+    stem lets both forms work. Auto-selection prefers the English model because
+    the installed voices are English, so a Bengali-named model is not chosen
+    for an English narration by default.
+    """
     models = list_voice_models()
     if not models:
         raise SystemExit("No Piper voice models found under models/piper/.")
     if requested:
+        wanted = requested.strip().lower()
+        # Accept the stem, the full .onnx name, or a case-insensitive substring.
         for model in models:
-            if requested.lower() in model.name.lower():
+            if wanted in (model_stem(model).lower(), model.name.lower()):
                 return str(model.resolve())
-        available = ", ".join(model.name for model in models)
+        for model in models:
+            if wanted in model_stem(model).lower():
+                return str(model.resolve())
+        available = ", ".join(model_stem(model) for model in models)
         raise SystemExit(f"Voice '{requested}' not found. Available: {available}")
-    if kind == "short":
-        prefer = [m for m in models if "en_US" in m.name]
+
+    # English narration is the default; prefer an English model if present.
+    english = [m for m in models if "en_us" in model_stem(m).lower()]
+    if english:
+        prefer = english
+    elif kind == "short":
+        prefer = [m for m in models if "en_US" in m.name.lower()] or models
     else:
-        prefer = [m for m in models if "bn_BD" in m.name] or [
-            m for m in models if "en_US" in m.name
-        ]
-    if not prefer:
         prefer = models
-    print(f"Using voice: {prefer[0].name}")
+    print(f"Using voice: {model_stem(prefer[0])}")
     return str(prefer[0].resolve())
 
 
@@ -298,8 +312,19 @@ def _probe_mp4(path: Path) -> dict | None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Create a complete StoryFrame project and render it.")
     parser.add_argument("--title", default="")
+    parser.add_argument("--topic", default="", help="Short subject; only used when no script is pasted")
     parser.add_argument("--category", default="Unsolved Mysteries")
-    parser.add_argument("--topic", default="")
+    parser.add_argument(
+        "--script-file",
+        type=Path,
+        default=None,
+        help="Use this script file instead of the built-in template story",
+    )
+    parser.add_argument(
+        "--script",
+        default=None,
+        help="Use this narration text instead of the built-in template story",
+    )
     parser.add_argument("--kind", default="long", choices=["long", "short"])
     parser.add_argument("--voice", default=None, help="Piper model name or substring")
     parser.add_argument("--resolution", default="1080p", choices=["720p", "1080p"])
@@ -312,23 +337,41 @@ def main() -> int:
     if not title:
         title = input("Project title: ").strip() or "The Vanishing Village"
     topic = args.topic.strip()
-    if not topic:
+    if not topic and not (args.script or args.script_file):
         topic = input("Topic or subject: ").strip()
         if not topic:
-            raise SystemExit("A topic is required.")
-
+            raise SystemExit("A topic is required unless you paste a script.")
+    if not topic and (args.script or args.script_file):
+        # A pasted script carries its own subject, so no topic is needed.
+        topic = args.title.strip() or "Untitled story"
+        print("  (no topic given; using the title, since a script was pasted)")
     print(f"\n=== StoryFrame Studio: creating '{title}' ===")
-    project = create_project(title, args.category, topic)
+    # An empty category (the form now starts blank) falls back to the default.
+    category = (args.category or "").strip() or "Unsolved Mysteries"
+    project = create_project(title, category, topic)
     project_id = project["id"]
     project_dir = Path(project["project_dir"])
     print(f"  project id: {project_id}")
     print(f"  folder:     {project_dir}")
 
-    # 1. script from title + topic, then approve it
-    script_text = build_script(title, topic)
+    # 1. script: use the pasted text if given, otherwise the template
+    if args.script_file:
+        script_text = args.script_file.read_text(encoding="utf-8-sig").strip()
+        source = f"file {args.script_file}"
+    elif args.script:
+        script_text = args.script.strip()
+        source = "stdin/form input"
+    else:
+        script_text = build_script(title, topic)
+        source = "template"
+    if not script_text:
+        raise SystemExit("The script is empty.")
     save_script(project_id, args.kind, script_text)
-    approve_script(project_id, args.kind)
-    print(f"  script: {len(script_text.split())} words, approved")
+    try:
+        approve_script(project_id, args.kind)
+    except ValueError as exc:
+        raise SystemExit(f"Script was not approved: {exc}")
+    print(f"  script: {len(script_text.split())} words, approved (from {source})")
 
     # 2. pick the voice and generate narration
     voice_path = choose_voice(args.kind, args.voice)
@@ -401,4 +444,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main())

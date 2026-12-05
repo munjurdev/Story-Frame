@@ -1,5 +1,5 @@
 from apps.rendering.audio import get_audio_settings, save_audio_settings
-from apps.media_library.services import list_project_assets
+from apps.media_library.services import list_project_assets, scene_visual_block_reasons
 from apps.scenes.services import list_scenes
 from apps.rendering.subtitle_generator import generate_srt
 from apps.rendering.subtitles import (
@@ -68,8 +68,19 @@ def build_context(request, selected_project, kind, page):
     if page == "renderer":
         scenes = list_scenes(project_id, kind)
         jobs = list_render_jobs(project_id)
+        visual_blockers = scene_visual_block_reasons(project_id)
+        scene_visual_blockers = [
+            {
+                "scene_id": scene["id"],
+                "scene_number": scene["scene_number"],
+                "reasons": visual_blockers.get(scene["id"], {}).get("reasons", []),
+            }
+            for scene in scenes
+            if visual_blockers.get(scene["id"], {}).get("reasons")
+        ]
         return {
             "scenes": scenes,
+            "scene_visual_blockers": scene_visual_blockers,
             "render_jobs": jobs,
             "active_job": next(
                 (job for job in jobs if job["status"] in {"Pending", "Running"}), None

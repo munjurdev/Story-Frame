@@ -243,12 +243,19 @@ def _core_context(request, page, selected_project, projects):
 def _page_context(request, page, selected_project, kind, projects):
     project_id = selected_project["id"] if selected_project else ""
     nav_links = [
-        {
-            "page": nav_page,
-            "title": title,
-            "url": reverse(PAGE_ROUTE_NAMES[nav_page]),
-        }
-        for nav_page, title in PAGE_TITLES.items()
+        {"page": "overview", "title": "Studio overview", "icon": "M3 12l9-9 9 9M5 10v10h14V10M9 20v-6h6v6", "url": reverse(PAGE_ROUTE_NAMES["overview"])},
+        {"page": "projects", "title": "Projects", "icon": "M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z", "url": reverse(PAGE_ROUTE_NAMES["projects"])},
+        {"page": "scripts", "title": "Script studio", "icon": "M4 5h16v14H8l-4 4V5z", "url": reverse(PAGE_ROUTE_NAMES["scripts"])},
+        {"page": "voice", "title": "Voice studio", "icon": "M12 3a3 3 0 013 3v6a3 3 0 01-6 0V6a3 3 0 013-3zM5 11a7 7 0 0014 0M12 18v3", "url": reverse(PAGE_ROUTE_NAMES["voice"])},
+        {"page": "media", "title": "Media & copyright", "icon": "M4 5h16v14H4zM4 15l4-4 3 3 3-4 4 4", "url": reverse(PAGE_ROUTE_NAMES["media"])},
+        {"page": "scenes", "title": "Scene editor", "icon": "M4 4h16v16H4zM4 12h16M12 4v16", "url": reverse(PAGE_ROUTE_NAMES["scenes"])},
+        {"page": "renderer", "title": "Video renderer", "icon": "M4 12a8 8 0 1016 0M12 8v4l3 2", "url": reverse(PAGE_ROUTE_NAMES["renderer"])},
+        {"page": "subtitles", "title": "Subtitle studio", "icon": "M4 5h16v14H4zM8 12h8M8 16h5", "url": reverse(PAGE_ROUTE_NAMES["subtitles"])},
+        {"page": "thumbnails", "title": "Thumbnail studio", "icon": "M4 4h16v16H4zM4 15l5-5 4 4 3-3 4 4", "url": reverse(PAGE_ROUTE_NAMES["thumbnails"])},
+        {"page": "metadata", "title": "YouTube metadata", "icon": "M4 6h16M4 12h16M4 18h10", "url": reverse(PAGE_ROUTE_NAMES["metadata"])},
+        {"page": "youtube", "title": "Upload preparation", "icon": "M3 6h18v12H3zM10 10l5 2-5 2v-4z", "url": reverse(PAGE_ROUTE_NAMES["youtube"])},
+        {"page": "history", "title": "Render history", "icon": "M12 8v4l3 2M12 4a8 8 0 100 16 8 8 0 000-16z", "url": reverse(PAGE_ROUTE_NAMES["history"])},
+        {"page": "settings", "title": "Settings & backups", "icon": "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-1.4-3.6l2-1.6-2-3.4-2.4 1a7 7 0 00-3.2-3.6L12 1h-2l-.4 2.4A7 7 0 007 3.4l-2.4-1-2 3.4 2 1.6A7 7 0 005 12a7 7 0 001.4 3.6l-2 1.6 2 3.4 2.4-1a7 7 0 003.2 3.6L12 23h2l.4-2.4a7 7 0 003.6-1.4l2.4 1 2-3.4-2-1.6A7 7 0 0019 12z", "url": reverse(PAGE_ROUTE_NAMES["settings"])},
     ]
     links_by_page = {link["page"]: link for link in nav_links}
     context = {

@@ -21,7 +21,7 @@ from apps.media_library.models import MediaAsset
 from apps.projects.models import Project
 from apps.rendering.models import RenderJob, VideoOutput
 from core.runtime_config import load_config
-from apps.media_library.services import export_asset_manifest, project_asset_report
+from apps.media_library.services import export_asset_manifest, scene_visual_block_reasons
 from apps.rendering.audio import get_audio_settings, narration_duration
 from workspace.orm_utils import model_record, utc_now
 from apps.projects.services import get_project
@@ -159,20 +159,22 @@ def _preflight(
         raise ValueError("Create scenes before rendering.")
     if any(not scene["reviewed"] for scene in scenes):
         raise ValueError("Review every scene before rendering.")
-    if require_visuals:
-        missing_visuals = [
-            str(scene["scene_number"])
-            for scene in scenes
-            if not scene.get("media_asset_id")
-        ]
-        if missing_visuals:
-            raise ValueError(
-                "Cinematic mode requires an assigned image or video for every scene. "
-                f"Missing scenes: {', '.join(missing_visuals)}."
-            )
-    report = project_asset_report(project_id)
-    if not report["approved_render_allowed"]:
-        raise ValueError("Project assets have unresolved license checks.")
+    # The visual check is shared by cinematic and placeholder modes: a missing
+    # visual or an uncleared asset is named per scene either way.
+    visual_blockers = scene_visual_block_reasons(project_id)
+    blocking_scenes = [
+        scene
+        for scene in scenes
+        if visual_blockers.get(scene["id"], {}).get("reasons")
+    ]
+    if blocking_scenes:
+        details = "; ".join(
+            f"Scene {scene['scene_number']}: "
+            + " ".join(visual_blockers[scene["id"]]["reasons"])
+            for scene in blocking_scenes
+        )
+        raise ValueError("Scene visuals are not cleared for use: " + details)
+
     for scene in scenes:
         asset_path = scene.get("media_file_path")
         if scene.get("media_asset_id") and (not asset_path or not Path(asset_path).is_file()):

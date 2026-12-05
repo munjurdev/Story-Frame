@@ -36,6 +36,11 @@ def list_voice_models(models_dir: Path | str = MODELS_DIR) -> list[Path]:
     )
 
 
+def model_stem(model: Path) -> str:
+    """Model name without the .onnx suffix, for display and matching."""
+    return model.stem
+
+
 def resolve_piper_executable() -> str | None:
     configured = load_config().piper_executable
     if configured:

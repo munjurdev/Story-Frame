@@ -21,7 +21,7 @@
             <span class="nav-section-label">{{ section.title }}</span>
             {% for nav_link in section.links %}
               <a class="nav-link {% if page == nav_link.page %}active{% endif %}" href="{{ nav_link.url }}" {% if page == nav_link.page %}aria-current="page"{% endif %}>
-                <span class="nav-indicator" aria-hidden="true"></span>{{ nav_link.title }}
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ nav_link.icon }}"/></svg>{{ nav_link.title }}
               </a>
             {% endfor %}
           </div>
