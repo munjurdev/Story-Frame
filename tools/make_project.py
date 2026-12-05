@@ -30,6 +30,12 @@ import argparse
 import json
 import os
 import sys
+
+if sys.platform == "win32" and not os.environ.get("PYTHONIOENCODING"):
+    # The build runs detached with a pipe as stdout; without this, non-ASCII
+    # output raises UnicodeEncodeError before the first stage line is printed.
+    os.environ["PYTHONIOENCODING"] = "utf-8"
+
 import time
 from pathlib import Path
 
@@ -81,10 +87,26 @@ STAGE_RENDER = "render"
 STAGE_VERIFY = "verify"
 
 
+def _safe_print(text: str) -> None:
+    """Print one line, replacing characters the terminal cannot show.
+
+    The build runs detached with a pipe as stdout, so Windows may give it
+    the console code page (cp1252) instead of UTF-8. Writing non-ASCII
+    text then raises UnicodeEncodeError and kills the build before its
+    first stage line. Replace only what the stream truly rejects, so the
+    log stays readable and the build keeps going.
+    """
+    try:
+        print(text, flush=True)
+    except UnicodeEncodeError:
+        # The terminal (or a detached log pipe) uses a narrow code page.
+        print(text.encode("ascii", "replace").decode("ascii"), flush=True)
+
+
 def stage(stage_key: str, status: str, **details: object) -> None:
     """Print one machine-readable stage line and flush so the web UI sees it live."""
     payload = ", ".join(f"{key}={value}" for key, value in details.items())
-    print(f"SF: stage {stage_key} {status}" + (f" {payload}" if payload else ""))
+    _safe_print(f"SF: stage {stage_key} {status}" + (f" {payload}" if payload else ""))
     sys.stdout.flush()
 
 
@@ -155,7 +177,7 @@ def choose_voice(kind: str, requested: str | None) -> str:
         prefer = [m for m in models if "en_US" in m.name.lower()] or models
     else:
         prefer = models
-    print(f"Using voice: {model_stem(prefer[0])}")
+    _safe_print(f"Using voice: {model_stem(prefer[0])}")
     return str(prefer[0].resolve())
 
 
@@ -250,10 +272,10 @@ def attach_assets(project_id: str, project_dir: Path, scenes: list[dict]) -> dic
             asset_id=asset_id,
             reviewed=True,
         )
-        print(f"  scene {index:02d}: still -> scene {index:02d} ({path.name})")
+        _safe_print(f"  scene {index:02d}: still -> scene {index:02d} ({path.name})")
 
     report = project_asset_report(project_id)
-    print(
+    _safe_print(
         f"  assets approved for render: {report['approved_render_allowed']} "
         f"(blocked: {len(report['blocked_reasons'])})"
     )
@@ -266,7 +288,7 @@ def attach_assets(project_id: str, project_dir: Path, scenes: list[dict]) -> dic
 
 
 def render(project_id: str, kind: str, resolution: str, preset: str) -> tuple[str, object]:
-    print("starting render...")
+    _safe_print("starting render...")
     job_id = start_render(
         project_id,
         kind,
@@ -275,12 +297,12 @@ def render(project_id: str, kind: str, resolution: str, preset: str) -> tuple[st
         burn_subtitles=True,
         require_visuals=True,
     )
-    print("  job:", job_id)
+    _safe_print("  job:", job_id)
     while True:
         job = RenderJob.objects.filter(pk=job_id).first()
         if job is None:
             raise SystemExit("Render job disappeared.")
-        print(
+        _safe_print(
             f"  {job.status:<10} {job.progress:>5.1f}% "
             f"scene={job.current_scene} eta={job.eta_seconds}s"
         )
@@ -348,7 +370,7 @@ def _create_scenes_with_retry(project_id: str, kind: str, attempts: int = 5, del
             last_error = exc
             if attempt == attempts:
                 break
-            print(f"  database busy, retrying ({attempt}/{attempts})...")
+            _safe_print(f"  database busy, retrying ({attempt}/{attempts})...")
             time.sleep(delay)
     raise last_error  # type: ignore[misc]
 
@@ -395,8 +417,8 @@ def main() -> int:
     if not topic and (args.script or args.script_file):
         # A pasted script carries its own subject, so no topic is needed.
         topic = args.title.strip() or "Untitled story"
-        print("  (no topic given; using the title, since a script was pasted)")
-    print(f"\n=== StoryFrame Studio: creating '{title}' ===")
+        _safe_print("  (no topic given; using the title, since a script was pasted)")
+    _safe_print(f"\n=== StoryFrame Studio: creating '{title}' ===")
     # An empty category (the form now starts blank) falls back to the default.
     category = (args.category or "").strip() or "Unsolved Mysteries"
     # --projects-dir defaults to the app's normal projects folder.
@@ -404,8 +426,8 @@ def main() -> int:
     project = create_project(title, category, topic, projects_dir=projects_dir)
     project_id = project["id"]
     project_dir = Path(project["project_dir"])
-    print(f"  project id: {project_id}")
-    print(f"  folder:     {project_dir}")
+    _safe_print(f"  project id: {project_id}")
+    _safe_print(f"  folder:     {project_dir}")
 
     # 1. script: use the pasted text if given, otherwise the template
     if args.script_file:
@@ -424,7 +446,7 @@ def main() -> int:
         approve_script(project_id, args.kind)
     except ValueError as exc:
         raise SystemExit(f"Script was not approved: {exc}")
-    print(f"  script: {len(script_text.split())} words, approved (from {source})")
+    _safe_print(f"  script: {len(script_text.split())} words, approved (from {source})")
     stage(STAGE_SCRIPT, "ok", words=len(script_text.split()), source=source)
 
     # 2. pick the voice and generate narration
@@ -432,13 +454,13 @@ def main() -> int:
     save_voice_settings(project_id, voice_path)
     stage(STAGE_NARRATION, "start")
     narration = generate_narration(project_id, args.kind, replace_existing=True, projects_dir=projects_dir)
-    print(f"  narration: {narration.name} ({narration.stat().st_size / 1e6:.1f} MB)")
+    _safe_print(f"  narration: {narration.name} ({narration.stat().st_size / 1e6:.1f} MB)")
     stage(STAGE_NARRATION, "ok", voice=model_stem(Path(voice_path)))
 
     # 3. split the finished audio into scenes with real timing
     scenes = _create_scenes_with_retry(project_id, args.kind)
     total = sum(float(scene["duration_seconds"]) for scene in scenes)
-    print(f"  scenes: {len(scenes)}, timing from narration ({total:.1f}s)")
+    _safe_print(f"  scenes: {len(scenes)}, timing from narration ({total:.1f}s)")
     stage(STAGE_SCENES, "ok", count=len(scenes), duration=round(total, 1))
 
     # 4. one still per scene, cycling the beat list if needed
@@ -447,7 +469,7 @@ def main() -> int:
         beats = json.loads(args.beats_file.read_text(encoding="utf-8"))
     if len(beats) < len(scenes):
         beats = [beats[index % len(beats)] for index in range(len(scenes))]
-        print(f"  note: beat list cycled to cover {len(scenes)} scenes")
+        _safe_print(f"  note: beat list cycled to cover {len(scenes)} scenes")
     else:
         beats = beats[: len(scenes)]
 
@@ -457,23 +479,23 @@ def main() -> int:
         target = (1920, 1080)
     else:
         target = (720, 1280) if args.kind == "short" else (1280, 720)
-    print(f"  generating {len(beats)} cinematic stills -> {target[0]}x{target[1]}")
+    _safe_print(f"  generating {len(beats)} cinematic stills -> {target[0]}x{target[1]}")
     stage(STAGE_VISUALS, "start", count=len(beats))
     generate_visuals(project_dir, beats, target)
     stage(STAGE_VISUALS, "ok")
 
     # 5. import / review / assign
-    print("  importing and reviewing visual assets...")
+    _safe_print("  importing and reviewing visual assets...")
     stage(STAGE_ASSETS, "start")
     attach_assets(project_id, project_dir, scenes)
     stage(STAGE_ASSETS, "ok")
 
     # 6. render + verify
     if args.no_render:
-        print("Prepared (no render requested).")
+        _safe_print("Prepared (no render requested).")
         return 0
 
-    print("\n=== rendering ===")
+    _safe_print("\n=== rendering ===")
     job_id, _job = render(project_id, args.kind, args.resolution, args.preset)
 
     outputs = get_render_outputs(project_id)
@@ -481,10 +503,10 @@ def main() -> int:
         raise SystemExit("Render finished but no validated video output was recorded.")
     mp4 = Path(outputs[0]["file_path"])
 
-    print("\n=== done ===")
-    print(f"  job:     {job_id}")
-    print(f"  output:  {mp4}")
-    print(
+    _safe_print("\n=== done ===")
+    _safe_print(f"  job:     {job_id}")
+    _safe_print(f"  output:  {mp4}")
+    _safe_print(
         f"  format:  {outputs[0].get('width')}x{outputs[0].get('height')}  "
         f"duration {float(outputs[0]['duration_seconds']):.2f}s  "
         f"preset {args.preset}  {args.resolution}"
@@ -492,15 +514,15 @@ def main() -> int:
 
     probe = _probe_mp4(mp4)
     if probe is None:
-        print("  WARNING: could not probe the rendered MP4.")
+        _safe_print("  WARNING: could not probe the rendered MP4.")
         return 1
-    print(
+    _safe_print(
         f"  checked: {probe['width']}x{probe['height']}  "
         f"{probe['duration']:.2f}s  "
         f"video {probe['video_codec']}  audio {probe['audio_codec'] or 'none'}"
     )
     if probe["audio_codec"] is None:
-        print("  WARNING: the MP4 has no audio track.")
+        _safe_print("  WARNING: the MP4 has no audio track.")
     stage(STAGE_VERIFY, "ok", job=str(job_id), output=str(mp4))
     return 0
 

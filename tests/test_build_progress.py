@@ -1,6 +1,7 @@
 """Tests for background build progress."""
 from __future__ import annotations
 
+import sys
 import time
 from pathlib import Path
 
@@ -262,6 +263,49 @@ def test_exit_zero_without_verify_stage_still_finishes_consistently():
     assert "Build finished" in job["summary"]
 
     BuildJob.objects.filter(pk=job_id).delete()
+
+
+def test_stage_lines_print_on_a_narrow_console(monkeypatch, capsys):
+    """Non-ASCII output must not crash the build on a cp1252 pipe.
+
+    The build is detached, so Windows may hand it a pipe using the console
+    code page. Raising UnicodeEncodeError there used to abort before the
+    first stage line; it must replace the character and keep printing.
+    """
+    class NarrowStream:
+        encoding = "cp1252"
+        errors = "strict"
+
+        def __init__(self):
+            self.data = []
+
+        def write(self, value):
+            self.data.append(value.encode("cp1252", errors="strict"))
+            return len(value)
+
+        def flush(self):
+            pass
+
+        def fileno(self):
+            raise OSError(9, "Bad file descriptor")
+
+        @property
+        def name(self):
+            return "pipe"
+
+    stream = NarrowStream()
+    real_stdout = sys.stdout
+    sys.stdout = stream
+    try:
+        tool._safe_print("=== creating 'বিড়ালের গল্প — “The Cat”' ===")
+        tool.stage("script", "ok", words=12)
+    finally:
+        sys.stdout = real_stdout
+
+    text = "".join(chunk.decode("cp1252", errors="replace") for chunk in stream.data)
+    assert text.startswith("=== creating '")
+    assert "UnicodeEncodeError" not in text
+    assert "SF: stage script ok words=12" in text
 
 
 def test_scene_creation_retries_when_database_is_locked(monkeypatch):
