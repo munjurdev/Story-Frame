@@ -66,16 +66,28 @@ def auto_build(request) -> str:
 
 
 def job_status(request) -> dict[str, Any]:
-    """Return the current build job for the Projects page panel."""
+    """Return the current build job for the Projects page panel.
+
+    When the build page is opened for a specific job, a job whose reader is
+    gone is finalized first (failed, with its log tail), so a build that died
+    with an earlier server process cannot sit on the page as a permanent
+    spinner.
+    """
     job_id = request.GET.get("build_job", "").strip()
     if not job_id:
         from apps.projects.builds import active_job
 
         job = active_job()
         return summary_for_template(job)
-    from apps.projects.builds import get_job
+    from apps.projects.builds import finalize_stale_job, get_job
 
-    return summary_for_template(get_job(job_id))
+    job = get_job(job_id)
+    if job is None:
+        return {}
+    if job["status"] in {"Starting", "Running"}:
+        finalize_stale_job(job_id)
+        job = get_job(job_id) or job
+    return summary_for_template(job)
 
 
 def handle_post(request, project_id, kind):

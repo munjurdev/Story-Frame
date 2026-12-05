@@ -311,6 +311,33 @@ def _log_age_seconds(log_path: Path) -> float | None:
         return None
 
 
+def finalize_stale_job(job_id: str, max_age_seconds: int | None = None) -> bool:
+    """Mark one active job failed if it has been stuck too long.
+
+    Unlike :func:`reap_stale_jobs` this is for a job that was asked for by id:
+    it is finalized when it is stale or when its log has been quiet for longer
+    than a third of the limit. Returns True when the job was finalized.
+    """
+    job = get_job(job_id)
+    if job is None or job["status"] not in {"Starting", STATUS_RUNNING}:
+        return False
+    limit = STALE_AFTER_SECONDS if max_age_seconds is None else max(60, max_age_seconds)
+    updated = __import__("datetime").datetime.fromisoformat(job["updated_at"])
+    cutoff = __import__("datetime").datetime.now(updated.tzinfo) - __import__("datetime").timedelta(seconds=limit)
+    age = _log_age_seconds(build_log_dir() / f"{job_id}.log")
+    if updated > cutoff and (age is None or age < max(60.0, limit / 3)):
+        return False
+    _update(
+        pk=job_id,
+        status=STATUS_FAILED,
+        stage_key=job["stage_key"],
+        stage_label=job["stage_label"],
+        detail=_tail_for(job_id) or "Build stopped (no progress).",
+        updated_at=timezone.now(),
+    )
+    return True
+
+
 def reap_stale_jobs(max_age_seconds: int | None = None) -> int:
     """Finalize jobs that can no longer be progressing.
 
