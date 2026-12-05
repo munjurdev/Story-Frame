@@ -25,7 +25,8 @@
             var key = item.getAttribute("data-stage");
             item.classList.remove("done", "active", "failed");
             if (job.stage_key === key && job.running) item.classList.add("active");
-            // Every finished stage is checked; the current one shows as active.
+            // Every finished stage is checked, even while the reader is
+            // still working on the current one.
             if (isBefore(key, job.stage_key)) item.classList.add("done");
             if (!job.running && job.status === "Finished") item.classList.add("done");
           });
