@@ -194,8 +194,4 @@ Language note: every installed Piper voice is English, so the generated narratio
 is English. The illustration beat list is language-neutral and follows the text,
 not the language.
 
-Honest limits: the illustrations are procedural stylizations, not photographs,
-and figures are silhouettes with a warm rim light so the character stays
-consistent. The app cannot generate photorealistic images, 3D humans, or 4K;
-supply your own licensed images and assign them in Scene Editor for a
-photographic look. No music, SFX, or speech-to-text is included.
+Honest limits: the illustrations are procedural stylizations, not photographs. They are painted as layered scenes — sky, distant ridge, mid-ground and foreground elements, one consistent warm key light, mist and grain — so a film reads as one world, but they are still stylized 2D scenes rather than photographic art. Figures are silhouettes with a warm rim light so the character stays consistent. The app cannot generate photorealistic images, 3D humans, or 4K; supply your own licensed images and assign them in Scene Editor for a photographic look. No music, SFX, or speech-to-text is included.
