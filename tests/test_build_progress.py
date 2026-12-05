@@ -7,10 +7,12 @@ from pathlib import Path
 import pytest
 
 from apps.projects import builds
+from apps.projects.models import BuildJob
 from apps.projects.builds import (
     STAGE_LABELS,
     BuildOptions,
     _parse_stage,
+    _finalize,
     _record_line,
     _stage_index,
     _stage_total,
@@ -190,3 +192,70 @@ def test_successful_build_finishes_with_progress_100(tmp_path, monkeypatch):
         final = get_job(handle.job_id)
     assert final["status"] == "Finished"
     assert float(final["progress"]) == 100.0
+
+def _create_test_job(job_id: str) -> None:
+    """Create the job row the way start_build does, so _record_line can write it."""
+    from django.utils import timezone
+
+    BuildJob.objects.create(
+        id=job_id,
+        status="Starting",
+        stage_total=_stage_total(),
+        stage_index=0,
+        stage_key="",
+        stage_label="Starting build",
+        created_at=timezone.now(),
+        updated_at=timezone.now(),
+    )
+
+
+def test_successful_build_final_row_is_consistent():
+    """A finished build must report 7/7, verify, 100% and a summary."""
+    job_id = "test-finish-consistent"
+    _create_test_job(job_id)
+    _record_line(job_id, "SF: stage script ok")
+    _record_line(job_id, "SF: stage narration ok")
+    _record_line(job_id, "SF: stage scenes ok")
+    _record_line(job_id, "SF: stage visuals ok")
+    _record_line(job_id, "SF: stage assets ok")
+    _record_line(job_id, "SF: stage render ok")
+    _record_line(
+        job_id,
+        "SF: stage verify ok job=abc123 output=/tmp/out.mp4",
+    )
+
+    job = get_job(job_id)
+    assert job is not None
+    assert job["status"] == "Finished"
+    assert float(job["progress"]) == 100.0
+    assert int(job["stage_total"]) == 7
+    assert int(job["stage_index"]) == 7
+    assert job["stage_key"] == "verify"
+    assert "abc123" in job["summary"]
+    assert "/tmp/out.mp4" in job["summary"]
+
+    payload = summary_for_template(job)
+    assert payload["finished"] is True
+    assert payload["running"] is False
+    assert payload["stage_index"] == 7
+    assert payload["summary"].startswith("Build finished")
+
+    BuildJob.objects.filter(pk=job_id).delete()
+
+
+def test_exit_zero_without_verify_stage_still_finishes_consistently():
+    """A clean exit that skipped the verify line must not leave a half row."""
+    job_id = "test-finish-no-verify"
+    _create_test_job(job_id)
+    _record_line(job_id, "SF: stage script ok")
+    _finalize(job_id, 0)
+
+    job = get_job(job_id)
+    assert job is not None
+    assert job["status"] == "Finished"
+    assert float(job["progress"]) == 100.0
+    assert int(job["stage_index"]) == 7
+    assert job["stage_key"] == "verify"
+    assert "Build finished" in job["summary"]
+
+    BuildJob.objects.filter(pk=job_id).delete()

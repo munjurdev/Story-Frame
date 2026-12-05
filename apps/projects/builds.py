@@ -225,7 +225,35 @@ def _record_line(job_id: str, line: str) -> None:
             updated_at=now,
         )
         if key == "verify":
-            _update(pk=job_id, status=STATUS_FINISHED, progress=100, updated_at=now)
+            _finalize_success(job_id, details, now)
+
+
+def _finalize_success(job_id: str, details: str, now) -> None:
+    """Mark a build fully finished with one consistent row.
+
+    The verify stage is the last one, so this also corrects the counters the
+    previous stage left behind (they can lag the bar) and leaves a readable
+    summary instead of an empty one.
+    """
+    _update(
+        pk=job_id,
+        status=STATUS_FINISHED,
+        progress=100,
+        stage_index=_stage_total(),
+        stage_key="verify",
+        stage_label=STAGE_LABELS["verify"],
+        detail=details or "stage complete: verify",
+        summary=_finish_summary(details),
+        updated_at=now,
+    )
+
+
+def _finish_summary(details: str) -> str:
+    """Build the one-line finish message from the verify stage output."""
+    output = details.strip()
+    if not output:
+        return "Build finished."
+    return f"Build finished — {output}"
 
 
 def _parse_stage(line: str) -> tuple[str, str, str] | None:
@@ -238,7 +266,16 @@ def _parse_stage(line: str) -> tuple[str, str, str] | None:
 def _finalize(job_id: str, returncode: int | None) -> None:
     now = timezone.now()
     if returncode == 0:
-        _update(pk=job_id, status=STATUS_FINISHED, progress=100, updated_at=now)
+        _update(
+            pk=job_id,
+            status=STATUS_FINISHED,
+            progress=100,
+            stage_index=_stage_total(),
+            stage_key="verify",
+            stage_label=STAGE_LABELS["verify"],
+            summary="Build finished (no verify stage reported).",
+            updated_at=now,
+        )
         return
     _update(pk=job_id, status=STATUS_FAILED, detail=_tail_for(job_id), updated_at=now)
 
