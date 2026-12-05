@@ -54,6 +54,12 @@ WRITE_ATTEMPTS = 5
 # never shows as a stuck "Running" forever.
 STALE_AFTER_SECONDS = int(os.getenv("BUILD_STALE_AFTER_SECONDS", "900"))
 
+# The Projects page opened without a build_job parameter shows the newest job
+# that is still running; once nothing is running it shows the newest finished
+# job, so a page reload keeps the last result on screen instead of an empty
+# panel.
+DEFAULT_BUILD_VIEW = "active_first"
+
 
 @dataclass(frozen=True)
 class BuildOptions:
@@ -300,6 +306,16 @@ def append_build_detail(job_id: str, line: str) -> None:
 def get_job(job_id: str) -> dict | None:
     close_old_connections()
     job = BuildJob.objects.filter(pk=job_id).first()
+    return model_record(job) if job else None
+
+
+def default_job() -> dict | None:
+    """Return the newest build job, preferring one that is still running."""
+    close_old_connections()
+    job = BuildJob.objects.filter(status__in={"Starting", STATUS_RUNNING}).order_by("-updated_at").first()
+    if job is not None:
+        return model_record(job)
+    job = BuildJob.objects.order_by("-updated_at").first()
     return model_record(job) if job else None
 
 

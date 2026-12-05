@@ -73,6 +73,31 @@ def test_projects_page_shows_stage_panel_for_active_build():
         BuildJob.objects.filter(pk=job_id).delete()
 
 
+# Without a build_job parameter the page shows the newest job: an active build
+# if one is running, otherwise the newest finished one, so a page reload keeps
+# the last result instead of an empty panel.
+def test_projects_page_without_job_parameter_shows_latest_build():
+    from django.test import Client
+    from apps.projects.models import BuildJob
+
+    BuildJob.objects.filter(status__in={"Starting", "Running"}).delete()
+    job_id = _start(STUB_FAST)
+    try:
+        deadline = time.time() + 15
+        job = get_job(job_id)
+        while job and job["status"] not in {"Finished", "Failed"} and time.time() < deadline:
+            time.sleep(0.1)
+            job = get_job(job_id)
+        response = Client(HTTP_HOST="localhost").get("/workspace/projects/")
+        assert response.status_code == 200
+        body = response.content.decode("utf-8")
+        assert f'data-job="{job_id}"' in body
+        assert "Build Finished" in body
+        assert "100%" in body
+    finally:
+        BuildJob.objects.filter(pk=job_id).delete()
+
+
 def test_build_poll_returns_job_json():
     from django.test import Client
 

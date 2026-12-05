@@ -15,6 +15,7 @@ from django.conf import settings
 
 from apps.narration.services import list_voice_models, model_stem
 from apps.projects.builds import BuildOptions, start_build, summary_for_template
+from apps.projects.builds import default_job
 from apps.projects.services import (
     build_detail_tail,
     create_project,
@@ -66,19 +67,17 @@ def auto_build(request) -> str:
 
 
 def job_status(request) -> dict[str, Any]:
-    """Return the current build job for the Projects page panel.
+    """Return the build job the Projects page should show.
 
-    When the build page is opened for a specific job, a job whose reader is
-    gone is finalized first (failed, with its log tail), so a build that died
-    with an earlier server process cannot sit on the page as a permanent
-    spinner.
+    With no build_job parameter it returns the newest job: an active build if
+    one is running (so a page refresh shows live progress), otherwise the
+    newest finished build (so a page reload keeps the last result). With a
+    build_job parameter it returns that specific job, finalizing it as failed
+    when its reader has gone.
     """
     job_id = request.GET.get("build_job", "").strip()
     if not job_id:
-        from apps.projects.builds import active_job
-
-        job = active_job()
-        return summary_for_template(job)
+        return summary_for_template(default_job())
     from apps.projects.builds import finalize_stale_job, get_job
 
     job = get_job(job_id)
