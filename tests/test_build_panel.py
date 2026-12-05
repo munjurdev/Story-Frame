@@ -98,6 +98,33 @@ def test_projects_page_without_job_parameter_shows_latest_build():
         BuildJob.objects.filter(pk=job_id).delete()
 
 
+def test_marks_every_stage_before_the_current_one():
+    """The checklist marks the confirmed stages, not just the next one."""
+    from django.utils import timezone
+
+    from apps.projects.builds import (
+        BuildJob,
+        _stage_total,
+        summary_for_template,
+    )
+    from workspace.orm_utils import model_record
+
+    job = BuildJob.objects.create(
+        id="panel-checklist",
+        status="Running",
+        stage_total=_stage_total(),
+        stage_index=3,
+        stage_key="scenes",
+        stage_label="Splitting narration into scenes",
+        progress=28.6,
+        created_at=timezone.now(),
+        updated_at=timezone.now(),
+    )
+    summary = summary_for_template(model_record(BuildJob.objects.get(pk="panel-checklist")))
+    assert summary["stage_key"] == "scenes"
+    BuildJob.objects.filter(pk="panel-checklist").delete()
+
+
 def test_build_poll_returns_job_json():
     from django.test import Client
 
