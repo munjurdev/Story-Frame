@@ -298,6 +298,7 @@ def test_stage_lines_print_on_a_narrow_console(monkeypatch, capsys):
     sys.stdout = stream
     try:
         tool._safe_print("=== creating 'বিড়ালের গল্প — “The Cat”' ===")
+        tool._safe_print("  job:", "render-job-123")
         tool.stage("script", "ok", words=12)
     finally:
         sys.stdout = real_stdout
@@ -306,6 +307,7 @@ def test_stage_lines_print_on_a_narrow_console(monkeypatch, capsys):
     assert text.startswith("=== creating '")
     assert "UnicodeEncodeError" not in text
     assert "SF: stage script ok words=12" in text
+    assert "  job: render-job-123" in text
 
 
 def test_scene_creation_retries_when_database_is_locked(monkeypatch):

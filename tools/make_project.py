@@ -87,7 +87,7 @@ STAGE_RENDER = "render"
 STAGE_VERIFY = "verify"
 
 
-def _safe_print(text: str) -> None:
+def _safe_print(*parts: object) -> None:
     """Print one line, replacing characters the terminal cannot show.
 
     The build runs detached with a pipe as stdout, so Windows may give it
@@ -95,12 +95,20 @@ def _safe_print(text: str) -> None:
     text then raises UnicodeEncodeError and kills the build before its
     first stage line. Replace only what the stream truly rejects, so the
     log stays readable and the build keeps going.
+
+    Extra arguments behave like print(), so a call site can pass a value
+    separately instead of building one long f-string.
     """
     try:
-        print(text, flush=True)
+        print(*parts, flush=True)
     except UnicodeEncodeError:
         # The terminal (or a detached log pipe) uses a narrow code page.
-        print(text.encode("ascii", "replace").decode("ascii"), flush=True)
+        print(
+            " ".join(str(part) for part in parts)
+            .encode("ascii", "replace")
+            .decode("ascii"),
+            flush=True,
+        )
 
 
 def stage(stage_key: str, status: str, **details: object) -> None:
