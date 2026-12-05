@@ -1,0 +1,290 @@
+"""Build jobs: a long auto-build that runs after its web request returns.
+
+The web request only starts the build and records a job row. A detached child
+process runs tools/make_project.py; it writes one ``SF: stage <key> <status>``
+line per step, and a reader thread mirrors those lines into the job row so the
+Projects page can show a live stage list instead of a silent spinner.
+
+The full build log stays under logs/builds/ so a failed build can be inspected
+after the request that started it has gone.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from django.db import OperationalError, close_old_connections
+from django.utils import timezone
+
+from apps.projects.models import BuildJob
+from workspace.orm_utils import model_record
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+TOOL = ROOT / "tools" / "make_project.py"
+BUILD_DIR = ROOT / "logs" / "builds"
+
+STATUS_RUNNING = "Running"
+STATUS_FINISHED = "Finished"
+STATUS_FAILED = "Failed"
+
+STAGE_LABELS = {
+    "script": "Writing and approving the script",
+    "narration": "Generating narration",
+    "scenes": "Splitting narration into scenes",
+    "visuals": "Generating scene illustrations",
+    "assets": "Importing and reviewing visuals",
+    "render": "Rendering the video",
+    "verify": "Checking the finished video",
+}
+
+LOG_TAIL_LINES = 12
+WRITE_ATTEMPTS = 5
+
+
+@dataclass(frozen=True)
+class BuildOptions:
+    title: str
+    category: str
+    topic: str
+    kind: str
+    voice: str
+    resolution: str
+    preset: str
+    script: str
+
+
+@dataclass(frozen=True)
+class BuildHandle:
+    job_id: str
+    log_path: Path
+
+
+def build_log_dir() -> Path:
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    return BUILD_DIR
+
+
+def is_running(status: str) -> bool:
+    return status in {"Starting", "Running"}
+
+
+def _stage_index(key: str) -> int:
+    order = list(STAGE_LABELS)
+    return order.index(key) + 1 if key in order else 0
+
+
+def _stage_total() -> int:
+    return len(STAGE_LABELS)
+
+
+def _update(**fields: Any) -> None:
+    """Write the job row, retrying briefly if SQLite is briefly locked.
+
+    The build process and the web request can touch the same SQLite file at the
+    same moment. A short retry keeps a normal background build from failing
+    because the page happened to be open.
+    """
+    close_old_connections()
+    for attempt in range(WRITE_ATTEMPTS):
+        try:
+            BuildJob.objects.filter(pk=fields.pop("pk")).update(**fields)
+            return
+        except OperationalError:
+            if attempt == WRITE_ATTEMPTS - 1:
+                raise
+            time.sleep(0.25)
+
+
+def start_build(options: BuildOptions) -> BuildHandle:
+    """Create the job row and launch the build in a detached child process."""
+    job_id = uuid.uuid4().hex
+    log_path = build_log_dir() / f"{job_id}.log"
+    BuildJob.objects.create(
+        id=job_id,
+        status="Starting",
+        stage_total=_stage_total(),
+        stage_index=0,
+        stage_key="",
+        stage_label="Starting build",
+        created_at=timezone.now(),
+        updated_at=timezone.now(),
+    )
+
+    command = [
+        sys.executable,
+        str(TOOL),
+        "--title",
+        options.title,
+        "--category",
+        options.category,
+        "--topic",
+        options.topic,
+        "--kind",
+        options.kind,
+        "--resolution",
+        options.resolution,
+        "--preset",
+        options.preset,
+    ]
+    if options.voice:
+        command.extend(["--voice", options.voice])
+    if options.script:
+        script_path = build_log_dir() / f"{job_id}.script.txt"
+        script_path.write_text(options.script, encoding="utf-8")
+        command.extend(["--script-file", str(script_path)])
+
+    with log_path.open("w", encoding="utf-8") as log:
+        log.write(f"Command: {json.dumps(command)}\n")
+        log.write(
+            f"Format: {options.kind}  Resolution: {options.resolution}  "
+            f"Preset: {options.preset}\n\n"
+        )
+
+    process = subprocess.Popen(
+        command,
+        cwd=str(ROOT),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+        # Detached: the web request must not wait for a render.
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0,
+    )
+    threading.Thread(
+        target=_read_output_loop,
+        args=(log_path, process, job_id),
+        name=f"build-reader-{job_id[:8]}",
+        daemon=True,
+    ).start()
+    return BuildHandle(job_id=job_id, log_path=log_path)
+
+
+def _read_output_loop(log_path: Path, process: subprocess.Popen, job_id: str) -> None:
+    """Mirror the child output into the log and the job row, then finalize."""
+    while True:
+        line = process.stdout.readline() if process.stdout else ""
+        if line:
+            text = line.rstrip("\n")
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write(text + "\n")
+            _record_line(job_id, text)
+            continue
+        if process.poll() is not None:
+            break
+        time.sleep(0.4)
+    _finalize(job_id, process.returncode)
+
+
+def _record_line(job_id: str, line: str) -> None:
+    parsed = _parse_stage(line)
+    if parsed is None:
+        append_build_detail(job_id, line)
+        return
+    key, status, details = parsed
+    now = timezone.now()
+    if status == "start":
+        index = _stage_index(key) or 1
+        _update(
+            pk=job_id,
+            status=STATUS_RUNNING,
+            stage_index=index,
+            stage_key=key,
+            stage_label=STAGE_LABELS.get(key, key),
+            progress=round((index - 1) / max(1, _stage_total()) * 100, 1),
+            detail=details or f"Working: {STAGE_LABELS.get(key, key)}",
+            updated_at=now,
+        )
+        return
+    if status == "ok":
+        index = _stage_index(key) or 1
+        _update(
+            pk=job_id,
+            stage_key=key,
+            stage_label=STAGE_LABELS.get(key, key),
+            detail=details or f"stage complete: {key}",
+            progress=round(min(99.0, index / max(1, _stage_total()) * 100), 1),
+            updated_at=now,
+        )
+        if key == "verify":
+            _update(pk=job_id, status=STATUS_FINISHED, progress=100, updated_at=now)
+
+
+def _parse_stage(line: str) -> tuple[str, str, str] | None:
+    match = re.match(r"^SF: stage (\S+) (start|ok)(?: (.*))?$", line)
+    if match is None:
+        return None
+    return match.group(1), match.group(2), (match.group(3) or "")
+
+
+def _finalize(job_id: str, returncode: int | None) -> None:
+    now = timezone.now()
+    if returncode == 0:
+        _update(pk=job_id, status=STATUS_FINISHED, progress=100, updated_at=now)
+        return
+    _update(pk=job_id, status=STATUS_FAILED, detail=_tail_for(job_id), updated_at=now)
+
+
+def _tail_for(job_id: str) -> str:
+    try:
+        lines = (build_log_dir() / f"{job_id}.log").read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines()
+    except OSError:
+        return ""
+    return "\n".join(lines[-LOG_TAIL_LINES:])
+
+
+def append_build_detail(job_id: str, line: str) -> None:
+    """Keep the most recent log lines so the panel can show where it stopped."""
+    from apps.projects.services import build_detail_tail
+
+    build_detail_tail(job_id, line)
+
+
+def get_job(job_id: str) -> dict | None:
+    close_old_connections()
+    job = BuildJob.objects.filter(pk=job_id).first()
+    return model_record(job) if job else None
+
+
+def active_job() -> dict | None:
+    close_old_connections()
+    job = (
+        BuildJob.objects.filter(status__in={"Starting", "Running"})
+        .order_by("-updated_at")
+        .first()
+    )
+    return model_record(job) if job else None
+
+
+def summary_for_template(job: dict | None) -> dict[str, Any]:
+    """Flatten a job into the small context the Projects panel needs."""
+    if not job:
+        return {}
+    total = max(1, int(job.get("stage_total") or 0))
+    index = max(0, int(job.get("stage_index") or 0))
+    status = job.get("status", "Starting")
+    return {
+        "job_id": job["id"],
+        "status": status,
+        "running": is_running(status),
+        "finished": status in {STATUS_FINISHED, STATUS_FAILED},
+        "stage_index": index,
+        "stage_total": total,
+        "stage_label": job.get("stage_label", ""),
+        "stage_key": job.get("stage_key", ""),
+        "progress": float(job.get("progress") or 0),
+        "summary": job.get("summary") or "",
+        "detail": job.get("detail") or "",
+    }

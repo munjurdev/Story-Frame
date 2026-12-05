@@ -1,5 +1,61 @@
 {% extends "workspace/base.html" %}
 {% block content %}
+  {% if build_job %}
+    <script>
+      (function () {
+        var panel = document.getElementById("build-panel");
+        if (!panel) return;
+        var jobId = panel.getAttribute("data-job");
+        var bar = document.getElementById("build-bar");
+        var pill = document.getElementById("build-progress-pill");
+        var stage = document.getElementById("build-stage");
+        var detail = document.getElementById("build-detail");
+        var log = document.getElementById("build-log");
+        var markers = panel.querySelectorAll(".build-stage");
+
+        function apply(job) {
+          if (!job) return;
+          if (bar) bar.style.width = job.progress + "%";
+          if (pill) pill.textContent = Math.round(job.progress) + "%";
+          var title = panel.querySelector(".build-head strong");
+          if (title) title.textContent = "Build " + job.status;
+          if (stage) stage.textContent = job.stage_label || "Working on the film";
+          if (detail && job.summary) detail.textContent = job.summary;
+          markers.forEach(function (item) {
+            var key = item.getAttribute("data-stage");
+            item.classList.remove("done", "active", "failed");
+            if (job.stage_key === key && job.running) item.classList.add("active");
+            if (key !== job.stage_key && key !== "" && isBefore(key, job.stage_key)) item.classList.add("done");
+            if (!job.running && job.status === "Finished") item.classList.add("done");
+          });
+          if (log && job.detail) log.textContent = job.detail;
+          if (job.finished) {
+            panel.setAttribute("data-finished", "1");
+            if (job.status === "Failed") panel.setAttribute("data-failed", "1");
+            clearInterval(timer);
+          }
+        }
+
+        function isBefore(a, b) {
+          var order = ["script", "narration", "scenes", "visuals", "assets", "render", "verify"];
+          return order.indexOf(a) < order.indexOf(b);
+        }
+
+        function poll() {
+          fetch("/build-status/?build_job=" + encodeURIComponent(jobId), { headers: { "X-Requested-With": "XMLHttpRequest" } })
+            .then(function (response) { return response.json(); })
+            .then(function (payload) {
+              if (payload.found) apply(payload.job);
+            })
+            .catch(function () { /* keep the last known state if polling fails */ });
+        }
+
+        apply({ progress: 0, status: "Starting" });
+        var timer = setInterval(poll, 1500);
+        poll();
+      })();
+    </script>
+  {% endif %}
   <div class="grid grid-2">
     <section class="card">
       <div class="card-heading"><h2>Create a project</h2><span class="pill">1 optional field</span></div>
@@ -47,6 +103,30 @@
         </div>
       </form>
       <p class="hint" style="margin-top:12px">The second button only creates the empty project; you then build the script and scenes by hand. The first film build downloads nothing: illustrations are generated locally, narration uses Piper, video uses FFmpeg. The build has its own time limit and writes a full log to logs/auto-build.log. Note: illustrations come from a fixed beat list, so they may not match a custom script — assign your own images in Scene Editor for an exact match.</p>
+      {% if build_job %}
+        <div id="build-panel" class="build-panel" data-job="{{ build_job.job_id }}">
+          <div class="build-head">
+            <span class="build-spinner" aria-hidden="true"></span>
+            <div>
+              <strong>Build {{ build_job.status }}</strong>
+              <p class="hint" id="build-stage">{{ build_job.stage_label|default:"Starting build" }}</p>
+            </div>
+            <span class="pill" id="build-progress-pill">{{ build_job.progress|floatformat:0 }}%</span>
+          </div>
+          <div class="meter"><span id="build-bar" style="width: {{ build_job.progress }}%"></span></div>
+          <ol class="build-stages">
+            {% for key, label in build_stages %}
+              <li data-stage="{{ key }}" class="build-stage">
+                <span class="build-marker">&#10003;</span>
+                <span class="build-label">{{ label }}</span>
+              </li>
+            {% endfor %}
+          </ol>
+          {% if build_job.summary %}<p class="hint build-detail" id="build-detail">{{ build_job.summary }}</p>{% endif %}
+          {% if build_job.detail %}<pre class="build-log" id="build-log">{{ build_job.detail|slice:":2500" }}</pre>{% endif %}
+          <p class="hint build-hint">This page refreshes itself while the film is built. Nothing is needed from you.</p>
+        </div>
+      {% endif %}
     </section>
     <section class="card">
       <div class="card-heading"><h2>Your projects</h2><span class="pill">{{ projects|length }} total</span></div>

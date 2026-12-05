@@ -14,3 +14,5 @@ models/piper/*
 !models/piper/.gitkeep
 backups/*
 !backups/.gitkeep
+tests/_stub_*.py
+logs/builds/

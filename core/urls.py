@@ -4,6 +4,7 @@ from workspace import views
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
+    path("build-status/", views.build_poll, name="build-status"),
     path("workspace/", include("workspace.urls")),
     path("workspace/projects/", include("apps.projects.urls")),
     path("workspace/scripts/", include("apps.scripts.urls")),

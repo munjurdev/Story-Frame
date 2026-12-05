@@ -21,6 +21,7 @@ from workspace.orm_utils import model_record, utc_now
 
 
 PROJECTS_DIR = BASE_DIR / "projects"
+MAX_BUILD_DETAIL_CHARS = 20_000
 PROJECT_STATUSES = (
     "Draft",
     "Script Approved",
@@ -77,6 +78,19 @@ def create_project(
         project_dir.rmdir()
         raise
     return model_record(project)
+
+
+def build_detail_tail(job_id: str, line: str = "") -> None:
+    """Append a log line to the job's bounded detail buffer."""
+    from apps.projects.models import BuildJob
+
+    job = BuildJob.objects.filter(pk=job_id).first()
+    if job is None:
+        return
+    previous = str(job.detail or "")
+    job.detail = (previous + "\n" + line)[-MAX_BUILD_DETAIL_CHARS:]
+    job.save(update_fields=["detail", "updated_at"])
+
 
 
 def list_projects() -> list[dict[str, Any]]:

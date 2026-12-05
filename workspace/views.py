@@ -1,5 +1,3 @@
-"""Shared request coordination and cross-app media endpoints."""
-
 from __future__ import annotations
 
 import mimetypes
@@ -19,6 +17,7 @@ from apps.media_library.application import handle_post as media_action
 from apps.narration.application import build_context as narration_context
 from apps.narration.application import handle_post as narration_action
 from apps.projects.application import build_context as projects_context
+from apps.projects.builds import STAGE_LABELS as BUILD_STAGE_LABELS
 from apps.projects.application import handle_post as projects_action
 from apps.publishing.application import build_context as publishing_context
 from apps.publishing.application import handle_post as publishing_action
@@ -41,7 +40,6 @@ from apps.rendering.renderer import get_render_outputs, list_render_jobs, resolv
 from apps.narration.services import resolve_piper_executable
 from apps.publishing.uploads import list_upload_history
 from apps.rendering.models import VideoOutput
-
 
 PAGE_TITLES = {
     "overview": "Studio overview",
@@ -164,6 +162,19 @@ def _selected_kind(request):
     return requested if requested in SCRIPT_KINDS else "long"
 
 
+def build_poll(request):
+    """Return the running/finished build job as JSON for the live stage panel."""
+    from django.http import JsonResponse
+
+    from apps.projects.builds import get_job, summary_for_template
+
+    job_id = request.GET.get("build_job", "").strip()
+    job = get_job(job_id) if job_id else None
+    if job is None:
+        return JsonResponse({"found": False})
+    return JsonResponse({"found": True, "job": summary_for_template(job)})
+
+
 def _handle_core_action(request):
     action = request.POST.get("action", "")
     if action == "create_backup":
@@ -276,6 +287,7 @@ def _page_context(request, page, selected_project, kind, projects):
         "kinds": SCRIPT_KINDS,
         "project_statuses": PROJECT_STATUSES,
         "project_categories": PROJECT_CATEGORIES,
+        "build_stages": BUILD_STAGE_LABELS.items(),
     }
     if page in DOMAIN_CONTEXTS:
         context.update(DOMAIN_CONTEXTS[page](request, selected_project, kind, page))
