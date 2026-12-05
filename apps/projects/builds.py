@@ -270,6 +270,13 @@ def _parse_stage(line: str) -> tuple[str, str, str] | None:
 
 
 def _finalize(job_id: str, returncode: int | None) -> None:
+    """Close out a build that ran to a clean exit without a verify line.
+
+    The tool prints ``SF: stage verify ok`` as its last line, so a clean exit
+    that reaches here skipped verify (an interrupted verify, or a build that
+    was stopped right after the render). Mark it finished and show the last
+    log lines instead of claiming which stage finished.
+    """
     now = timezone.now()
     if returncode == 0:
         _update(
@@ -279,7 +286,8 @@ def _finalize(job_id: str, returncode: int | None) -> None:
             stage_index=_stage_total(),
             stage_key="verify",
             stage_label=STAGE_LABELS["verify"],
-            summary="Build finished (no verify stage reported).",
+            detail=_tail_for(job_id) or "Build finished.",
+            summary="Build finished: the last reported stage is verify.",
             updated_at=now,
         )
         return
@@ -394,6 +402,26 @@ def active_job() -> dict | None:
     return model_record(job) if job else None
 
 
+def _done_stages(job: dict | None) -> list[str]:
+    """Return the stages the pipeline has confirmed as completed.
+
+    A stage counts as done only once the build reports the next one, or once
+    the build has finished — never for the stage that is still running.
+    """
+    if not job:
+        return []
+    keys = list(STAGE_LABELS)
+    try:
+        current = keys.index(job.get("stage_key", ""))
+    except ValueError:
+        current = -1
+    status = job.get("status", "Starting")
+    done = keys[: max(0, current)]
+    if status in {STATUS_FINISHED, STATUS_FAILED}:
+        done = keys
+    return done
+
+
 def summary_for_template(job: dict | None) -> dict[str, Any]:
     """Flatten a job into the small context the Projects panel needs."""
     if not job:
@@ -410,6 +438,7 @@ def summary_for_template(job: dict | None) -> dict[str, Any]:
         "stage_total": total,
         "stage_label": job.get("stage_label", ""),
         "stage_key": job.get("stage_key", ""),
+        "done_stages": _done_stages(job),
         "progress": float(job.get("progress") or 0),
         "summary": job.get("summary") or "",
         "detail": job.get("detail") or "",

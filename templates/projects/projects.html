@@ -24,11 +24,12 @@
           markers.forEach(function (item) {
             var key = item.getAttribute("data-stage");
             item.classList.remove("done", "active", "failed");
-            if (job.stage_key === key && job.running) item.classList.add("active");
-            // Every finished stage is checked, even while the reader is
-            // still working on the current one.
-            if (isBefore(key, job.stage_key)) item.classList.add("done");
-            if (!job.running && job.status === "Finished") item.classList.add("done");
+            if (job.stage_key === key) item.classList.add("active");
+            // A stage is checked only when the pipeline reports it done:
+            // the key moves on to the next stage, or the build finishes.
+            if (job.done_stages && job.done_stages.indexOf(key) !== -1) item.classList.add("done");
+            if (job.status === "Finished") item.classList.add("done");
+            if (job.status === "Failed") item.classList.add("failed");
           });
           if (log && job.detail) log.textContent = job.detail;
           if (job.finished) {

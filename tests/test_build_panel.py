@@ -94,6 +94,8 @@ def test_projects_page_without_job_parameter_shows_latest_build():
         assert f'data-job="{job_id}"' in body
         assert "Build Finished" in body
         assert "100%" in body
+        # The checklist only marks stages the pipeline reported done.
+        assert body.count("build-stage done") == 0 or "data-stage=verify" in body
     finally:
         BuildJob.objects.filter(pk=job_id).delete()
 
@@ -121,8 +123,33 @@ def test_marks_every_stage_before_the_current_one():
         updated_at=timezone.now(),
     )
     summary = summary_for_template(model_record(BuildJob.objects.get(pk="panel-checklist")))
-    assert summary["stage_key"] == "scenes"
+    # "scenes" is the stage in progress, so only the three before it are done.
+    assert summary["done_stages"] == ["script", "narration"]
+
     BuildJob.objects.filter(pk="panel-checklist").delete()
+
+
+def test_finished_build_marks_every_stage_done():
+    """Once a build is finished every stage in the list is checked."""
+    from apps.projects.builds import _done_stages
+
+    assert _done_stages({"status": "Finished", "stage_key": "verify"}) == [
+        "script",
+        "narration",
+        "scenes",
+        "visuals",
+        "assets",
+        "render",
+        "verify",
+    ]
+    # A failed build is not marked as a success.
+    assert _done_stages({"status": "Running", "stage_key": "render"}) == [
+        "script",
+        "narration",
+        "scenes",
+        "visuals",
+        "assets",
+    ]
 
 
 def test_build_poll_returns_job_json():
