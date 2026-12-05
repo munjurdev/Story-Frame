@@ -11,6 +11,7 @@ after the request that started it has gone.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -47,6 +48,11 @@ STAGE_LABELS = {
 
 LOG_TAIL_LINES = 12
 WRITE_ATTEMPTS = 5
+
+# A build that has not advanced for this long is treated as dead (the web
+# server restarted, the child was killed, or the reader thread died) so it
+# never shows as a stuck "Running" forever.
+STALE_AFTER_SECONDS = int(os.getenv("BUILD_STALE_AFTER_SECONDS", "900"))
 
 
 @dataclass(frozen=True)
@@ -105,6 +111,8 @@ def _update(**fields: Any) -> None:
 
 def start_build(options: BuildOptions) -> BuildHandle:
     """Create the job row and launch the build in a detached child process."""
+    # Clean up any job left stuck by a previous server restart before starting.
+    reap_stale_jobs()
     job_id = uuid.uuid4().hex
     log_path = build_log_dir() / f"{job_id}.log"
     BuildJob.objects.create(
@@ -258,10 +266,48 @@ def get_job(job_id: str) -> dict | None:
     return model_record(job) if job else None
 
 
+def _log_age_seconds(log_path: Path) -> float | None:
+    """Seconds since the build log last changed, or None if it does not exist."""
+    try:
+        return max(0.0, time.time() - log_path.stat().st_mtime)
+    except OSError:
+        return None
+
+
+def reap_stale_jobs(max_age_seconds: int | None = None) -> int:
+    """Finalize jobs that can no longer be progressing.
+
+    The reader lives in the web process; if it restarts or the child is killed,
+    a job can stay "Running" forever with no way to tell. Finalize any active
+    job that has not advanced within ``max_age_seconds`` as failed, keeping the
+    log tail so the user can see why. Returns the number finalized.
+    """
+    limit = STALE_AFTER_SECONDS if max_age_seconds is None else max(60, max_age_seconds)
+    cutoff = timezone.now() - __import__("datetime").timedelta(seconds=limit)
+    finalized = 0
+    for job in BuildJob.objects.filter(status__in={"Starting", STATUS_RUNNING}):
+        if job.updated_at and job.updated_at > cutoff:
+            continue
+        age = _log_age_seconds(build_log_dir() / f"{job.id}.log")
+        if age is not None and age < max(60.0, limit / 3):
+            continue
+        _update(
+            pk=job.id,
+            status=STATUS_FAILED,
+            stage_key=job.stage_key or "",
+            stage_label=job.stage_label or "",
+            detail=_tail_for(job.id) or "Build stopped (no progress).",
+            updated_at=timezone.now(),
+        )
+        finalized += 1
+    return finalized
+
+
 def active_job() -> dict | None:
     close_old_connections()
+    reap_stale_jobs()
     job = (
-        BuildJob.objects.filter(status__in={"Starting", "Running"})
+        BuildJob.objects.filter(status__in={"Starting", STATUS_RUNNING})
         .order_by("-updated_at")
         .first()
     )
