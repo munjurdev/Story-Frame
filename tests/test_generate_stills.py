@@ -180,3 +180,19 @@ def test_falls_back_when_no_scene_mentions_anything(bbt):
 def test_beat_kinds_are_all_supported_by_the_renderer(gs, bbt):
     """Every kind the matcher can return must have a painter."""
     assert set(bbt.BEATS and (beat.kind for beat in bbt.BEATS)) <= set(gs.BUILDERS)
+
+def test_grain_does_not_shift_brightness(gs):
+    """Film grain must add texture, not lift the whole frame toward white."""
+    from PIL import Image
+
+    flat = Image.new("RGB", (gs.W, gs.H), (40, 50, 70))
+    grained = gs._grain(flat, amount=9, seed=1)
+    assert abs(sum(grained.resize((1, 1)).getpixel((0, 0))) / 3 - 53.3) < 3
+
+
+def test_non_latin_scenes_do_not_all_share_one_beat(bbt):
+    """A story with no ASCII words must still vary its stills by position."""
+    texts = ["একটি ছোট হাতি জঙ্গলে বাস করত"] * 1 + ["সে পথ হারিয়ে ফেলেছে"] * 1 + ["মা তাকে খুঁজে নিল"] * 1
+    kinds = [beat["kind"] for beat in bbt.beats_for_texts(texts)]
+    assert kinds == [bbt.BEATS[index % len(bbt.BEATS)].kind for index in range(3)]
+    assert len(set(kinds)) == 3

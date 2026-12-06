@@ -30,6 +30,31 @@
         </form>
       </section>
     </div>
+    {% if image_prompts %}
+      <details class="card" id="image-prompt-preview" style="margin-bottom:16px">
+        <summary>Preview image prompts <span class="pill">{{ image_backend }}</span></summary>
+        <p class="hint">Built from each scene's narration plus the shared style. These are the prompts the build sends; this preview generates nothing and contacts no model.</p>
+        <div class="field-grid">
+          <div>
+            <p class="hint">Shared style prompt</p>
+            <pre>{{ image_prompt_style.prompt|default:"(none — set COMFY_STYLE_PROMPT)" }}</pre>
+          </div>
+          <div>
+            <p class="hint">Shared style LoRA</p>
+            {% if image_prompt_style.lora %}<pre>{{ image_prompt_style.lora }} at strength {{ image_prompt_style.lora_strength }}</pre>{% else %}<pre>(none — set COMFY_LORA)</pre>{% endif %}
+          </div>
+        </div>
+        {% if not image_backend_is_comfy %}
+          <div class="warning-box" style="margin:12px 0 0">The Pillow backend paints its own scenes and ignores these text prompts. Set IMAGE_BACKEND=comfy to use them.</div>
+        {% endif %}
+        {% for item in image_prompts %}
+          <details style="margin-top:10px">
+            <summary>Scene {{ item.scene_number }} · {{ item.kind }}</summary>
+            <pre>{{ item.prompt }}</pre>
+          </details>
+        {% endfor %}
+      </details>
+    {% endif %}
     <div class="section-title split"><div><h2>Scene review</h2><p class="hint">Assign a visual to each scene for cinematic rendering. Prompts are copyable; images are not generated automatically.</p></div><span class="pill">{{ scenes|length }} scenes · {{ aspect_ratio }}</span></div>
     {% for scene in scenes %}
       <section class="card scene-card" id="scene-{{ scene.scene_number }}" style="margin-bottom:13px">

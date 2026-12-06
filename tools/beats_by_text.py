@@ -181,7 +181,10 @@ def best_beat(
     """
     scene_words = _words(text)
     if not scene_words:
-        return _BY_KIND["village_fog"]
+        # Text with no ASCII words at all (a non-Latin script, for example)
+        # still gets the positional beat, so a film's stills vary instead of
+        # every scene collapsing onto one painting.
+        return _BY_KIND[BEATS[fallback_index % len(BEATS)].kind]
 
     best: Beat | None = None
     best_score = 0

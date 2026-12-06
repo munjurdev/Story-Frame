@@ -12,6 +12,39 @@ from apps.scenes.services import (
     sync_scenes_to_narration,
     update_scene,
 )
+from core.image_prompts import describe, prompt_from_beat, style_from_env
+from tools.beats_by_text import beats_for_texts
+
+
+def _image_prompt_context(scenes: list[dict]) -> dict:
+    """The prompts the build would send, so they can be read before rendering.
+
+    Matches what tools/make_project.py does: pick a beat from each scene's
+    narration, then add the shared style. A command-line --beats-file can still
+    override both for that build; this page always shows the narration default.
+    """
+    if not scenes:
+        return {"image_prompts": [], "image_prompt_style": None, "image_backend": ""}
+    style = style_from_env()
+    beats = beats_for_texts([scene["narration_text"] for scene in scenes])
+    try:
+        backend = describe()
+    except ValueError:
+        # A typo in IMAGE_BACKEND must not break the page; the build reports it.
+        backend = "pillow"
+    return {
+        "image_prompts": [
+            {
+                "scene_number": scene["scene_number"],
+                "kind": beat["kind"],
+                "prompt": prompt_from_beat(beat, style),
+            }
+            for scene, beat in zip(scenes, beats)
+        ],
+        "image_prompt_style": style,
+        "image_backend": backend,
+        "image_backend_is_comfy": backend.startswith("comfy"),
+    }
 
 
 def handle_post(request, project_id, kind):
@@ -105,4 +138,5 @@ def build_context(request, selected_project, kind, page):
         else None,
         "transitions": TRANSITIONS,
         "aspect_ratio": "9:16 vertical" if kind == "short" else "16:9 landscape",
+        **_image_prompt_context(scenes),
     }

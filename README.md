@@ -116,7 +116,10 @@ text by length. If scenes already exist, use **Sync scene timing to voice**;
 this aligns the total timeline, not word-level timestamps.
 
 The editor provides a visual prompt for each scene, but does not generate image
-files or send prompts to an online service. Use the prompt with your chosen
+files or send prompts to an online service. **Preview image prompts** shows the
+backend, the shared style prompt/LoRA, and the exact prompt each scene would
+send to the build — computed from the narration with the same code the film
+build uses, so it is safe to open offline. Use the prompt with your chosen
 image tool, then import original or licensed images/videos in Media & Copyright,
 review their licenses, and assign them to scenes. Cinematic mode requires a
 visual for every scene; still images get a subtle camera push-in. Placeholder
@@ -193,5 +196,61 @@ no per-scene prompt files are needed.
 Language note: every installed Piper voice is English, so the generated narration
 is English. The illustration beat list is language-neutral and follows the text,
 not the language.
+
+## Optional AI stills with a local ComfyUI server
+
+The default build uses the Pillow painter. To get photographic-looking stills,
+run a local [ComfyUI](https://github.com/comfyanonymous/ComfyUI) server with a
+small free checkpoint (SD-Turbo, SD 1.5 + LCM-LoRA, or SDXS) and point the
+build at it:
+
+```powershell
+$env:IMAGE_BACKEND = "comfy"
+$env:COMFY_URL = "http://127.0.0.1:8188"
+$env:COMFY_CHECKPOINT = "sd_turbo.safetensors"  # optional: first checkpoint otherwise
+$env:COMFY_STEPS = "8"   # 4-8 for turbo/LCM checkpoints, 20+ for standard ones
+$env:COMFY_CFG = "2.5"   # 1.0-2.5 for turbo, 6-7 for standard ones
+$env:COMFY_STYLE_PROMPT = "hand-painted, muted teal shadows"  # every scene
+$env:COMFY_LORA = "ink_wash.safetensors"   # a LoRA installed in ComfyUI
+$env:COMFY_LORA_STRENGTH = "0.8"
+```
+
+A style prompt and a LoRA are how separate scene prompts stay in one visual
+world. Both apply to every still. Instead of the environment, put them in the
+beats file next to the beats, which is easy to keep with the project:
+
+```json
+{
+  "style": {"prompt": "hand-painted, muted teal shadows", "lora": "ink_wash.safetensors", "lora_strength": 0.8},
+  "beats": [{"kind": "road", "note": "small figure on a mud road into fog"}]
+}
+```
+
+The plain-list beats format still works; a file without a `style` block uses the
+`COMFY_*` environment values. Keys inside the block win over the environment.
+
+Preview the exact prompts before spending time on a render. The command is
+offline: it contacts no server and generates nothing.
+
+```powershell
+venv\Scripts\python tools\preview_prompts.py --beats-file beats.json
+venv\Scripts\python tools\preview_prompts.py --backend comfy   # built-in demo beats
+```
+
+It prints the shared style prompt and LoRA, then one numbered prompt per scene,
+using the same code path the build uses.
+
+Or per build: `tools/make_project.py --image-backend comfy --comfy-url
+http://127.0.0.1:8188`. The web build reads the same environment variables.
+
+What this does not do: it installs no torch, transformers or model weights in
+this project. ComfyUI keeps its own environment, `requirements.txt` stays
+Pillow-only, and a machine without ComfyUI still builds films. Each still is
+rendered at about 1 MP in the film's aspect ratio and upscaled to the target
+resolution, so 1080p output is softer than a native 1080p model. If the server
+is unreachable, the build logs a warning and paints that film with the Pillow
+backend instead of failing. These stills are recorded in Media & Copyright as
+locally AI-generated images; check the checkpoint's license before publishing,
+because model terms differ from the drawn originals.
 
 Honest limits: the illustrations are procedural stylizations, not photographs. They are painted as layered scenes — sky, distant ridge, mid-ground and foreground elements, one consistent warm key light, mist and grain — so a film reads as one world, but they are still stylized 2D scenes rather than photographic art. Figures are silhouettes with a warm rim light so the character stays consistent. The app cannot generate photorealistic images, 3D humans, or 4K; supply your own licensed images and assign them in Scene Editor for a photographic look. No music, SFX, or speech-to-text is included.

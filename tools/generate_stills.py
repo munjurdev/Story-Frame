@@ -208,11 +208,12 @@ def _grain(img, amount=9, seed=1):
     per-pixel Python loop over 2M pixels takes seconds per still.
     """
     rng = random.Random(seed)
-    # Uniform 0..255 buffer, offset to ±127 around mid-grey.
+    # Uniform 0..255 buffer, scaled to a signed value in [-amount, +amount] and
+    # added with offset=-amount so grain never shifts the image's brightness.
     data = rng.randbytes(W * H)
-    layer = Image.frombytes("L", (W, H), data).convert("RGB")
-    blended = ImageChops.add(img, layer, scale=1.0, offset=128 - amount)
-    return ImageChops.blend(img, blended, 0.6)
+    layer = Image.frombytes("L", (W, H), data).point(lambda v: v * (2 * amount) // 255)
+    noised = ImageChops.add(img, layer.convert("RGB"), scale=1.0, offset=-amount)
+    return ImageChops.blend(img, noised, 0.6)
 
 
 def _vignette(img, strength=0.6):
@@ -246,30 +247,27 @@ def _finish(img, grain=10, vignette=0.6, seed=1, contrast=1.04):
 
 
 def _tree(draw, x, base_y, height, color, tier_count=5, spread=0.30, trunk_color=None):
-    """A layered pine/round tree: crown in tiers, trunk, so it reads at a distance."""
+    """A conifer silhouette: one jagged outline, so it reads as a tree.
+
+    Drawing each tier as its own triangle left visible seams and made the
+    crowns look like wedges floating in the sky. A single zig-zag polygon
+    (outer point, notch, outer point...) gives the classic fir shape.
+    """
     trunk_color = trunk_color or _shade(color, 0.55)
-    draw.rectangle((x - height * 0.012, base_y - height * 0.16, x + height * 0.012, base_y), fill=trunk_color)
-    for tier in range(tier_count, 0, -1):
-        t = tier / tier_count
-        half = height * spread * t
-        y = base_y - height * (0.10 + 0.86 * t)
-        # crown is a rounded triangle, not a flat wedge: two curves via polygon
-        draw.polygon(
-            [
-                (x, y - height * 0.20),
-                (x - half, y),
-                (x - half * 0.55, y - height * 0.035),
-                (x + half * 0.55, y - height * 0.035),
-                (x + half, y),
-            ],
-            fill=color,
-        )
-        # a faint second tone on the underside of each tier gives the crown volume
-        draw.line(
-            (x - half * 0.55, y - height * 0.035, x + half * 0.55, y - height * 0.035),
-            fill=_shade(color, 1.14),
-            width=max(2, int(height * 0.012)),
-        )
+    draw.rectangle((x - height * 0.018, base_y - height * 0.18, x + height * 0.018, base_y), fill=trunk_color)
+    crown_bottom = base_y - height * 0.14
+    crown_h = height * 0.86
+    steps = max(2, tier_count) * 2
+    left: list[tuple[float, float]] = []
+    right: list[tuple[float, float]] = []
+    for index in range(steps + 1):
+        t = index / steps
+        y = crown_bottom - crown_h * t
+        # Alternate between an outward bough and a tucked-in notch.
+        half = height * spread * ((1 - t) ** 0.8) * (1.0 if index % 2 == 0 else 0.6)
+        left.append((x - half, y))
+        right.append((x + half, y))
+    draw.polygon(left + right[::-1], fill=color)
 
 
 def _silhouette_trees(img, base_y, color, count, seed, height_range=(0.45, 1.1), spread=0.30):
@@ -283,13 +281,8 @@ def _silhouette_trees(img, base_y, color, count, seed, height_range=(0.45, 1.1),
 
 
 def _pine(draw, x, base_y, height, color, spread=0.34):
-    """Single tall pine: stacked cone tiers."""
-    draw.rectangle((x - height * 0.010, base_y - height * 0.20, x + height * 0.010, base_y), fill=_shade(color, 0.6))
-    for i in range(4, 0, -1):
-        t = i / 4
-        half = height * spread * t
-        y = base_y - height * (0.18 + 0.78 * t)
-        draw.polygon([(x, y - height * 0.22), (x - half, y), (x + half, y)], fill=color)
+    """Single tall pine framing the shot; same silhouette as the tree line."""
+    _tree(draw, x, base_y, height, color, tier_count=4, spread=spread)
 
 
 def _hills(img, base_y, color, seed, amplitude=0.06, offset=0.0):
@@ -566,7 +559,9 @@ def _night_forest(temperature, contrast, seed, base_y=None, haze_strength=0.6, h
     draw = ImageDraw.Draw(img, "RGBA")
     draw.rectangle((0, H * 0.90, W, H), fill=_shade(palette.ground, 0.95))
     # near tree line (darker = closer), only part of the frame so the scene stays readable
-    img = _silhouette_trees(img, H * 1.04, _shade(palette.foliage, 0.42), 26, seed + 3, (0.55, 1.25))
+    # Near tree line: rooted below the bottom edge, so crowns rise out of frame
+    # instead of leaving trunk stubs that read as a fence along the floor.
+    img = _silhouette_trees(img, H * 1.18, _shade(palette.foliage, 0.42), 30, seed + 3, (0.35, 0.85))
     # horizon mist
     img = _haze(img, palette.haze, H * (haze_y if haze_y is not None else 0.72), 200, haze_strength, 180)
     # drifting low mist bands
@@ -797,7 +792,7 @@ def beat_diary(seed, temperature, contrast, figure_height=0.0, figure_x=0.5):
         for book in range(9):
             color = _shade(palette.foliage, rng_value(seed, index, book) * 1.6 + 1.1)
             draw.rectangle((W * 0.072 + book * W * 0.019, top - H * 0.055, W * 0.072 + book * W * 0.019 + W * 0.011, top), fill=color)
-    _key_light(img, palette, intensity=230, size=1100, center=(W * 0.50, H * 0.72))
+    img = _key_light(img, palette, intensity=230, size=1100, center=(W * 0.50, H * 0.72))
     if figure_height and figure_height > 0:
         _figure(draw, W * figure_x, H * 0.90, H * figure_height, palette.figure, lean=0.0, arms="hold", rim=palette.warm_dim, rim_width=5)
     draw.rectangle((W * 0.38, H * 0.66, W * 0.62, H * 0.79), fill=(222, 214, 194))
